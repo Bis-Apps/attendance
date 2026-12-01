@@ -1,10 +1,11 @@
 /*
  * Attendance System - pages: app.js
- * Phase 3, Stage D, step 4 (academic structure). Version 0.6.0
+ * Phase 3, Stage D, step 5 (groups and courses). Version 0.7.0
  *
  * Sign-in (as proven in step 1c), the menu built from the user's roles, the
  * accounts screens (Owner and Admin) and the academic structure screens (step 4:
- * years, terms, levels, absence policies; Supervisors see them read-only). The page only shows and asks: every rule and
+ * years, terms, levels, absence policies; step 5: groups, courses, term offerings and
+ * group offerings; Supervisors see them read-only). The page only shows and asks: every rule and
  * permission is checked again by the backend (Stage B 3, "hiding is not security").
  * The session token is kept in page memory only (Stage B 2): closing or reloading
  * the page signs out.
@@ -30,7 +31,14 @@
     EXCLUDES_TERM: 'يوجد فصل دراسي خارج هذه التواريخ.',
     OUT_OF_RANGE: 'القيمة خارج المدى المسموح.',
     INVALID_INTEGER: 'اكتب رقماً صحيحاً.',
-    INVALID_DATE: 'تاريخ غير صحيح.'
+    INVALID_DATE: 'تاريخ غير صحيح.',
+    WEEKS_LONGER_THAN_TERM: 'آخر أسبوع دراسة يبدأ بعد تاريخ نهاية الفصل. يحفظ ذلك مالك النظام فقط.',
+    INACTIVE_LEVEL: 'هذا المستوى غير مفعّل.',
+    INACTIVE_COURSE: 'هذا المقرر غير مفعّل.',
+    INVALID_COURSE_CODE: 'الكود حروف إنجليزية كبيرة وأرقام فقط، مثل BIS201.',
+    PREREQ_SELF: 'لا يكون المقرر متطلباً لنفسه.',
+    PREREQ_LOOP: 'هذا الاختيار يجعل المتطلبات تدور في حلقة.',
+    WRONG_YEAR_OR_LEVEL: 'المجموعة ليست من عام ومستوى هذا المقرر.'
   };
   var RULE_AR = {
     U24: 'لكل بريد إلكتروني حساب واحد فقط.',
@@ -46,15 +54,26 @@
     B05: 'توجد محاضرات أو سكاشن ستقع خارج تواريخ الفصل أو عدد أسابيعه.',
     B21: 'يجب ضبط سياستي الغياب (المحاضرات والسكاشن) قبل بدء الفصل، ويضبطهما المالك فقط.',
     'C-5': 'لا يمكن إغلاق الفصل وفيه محاضرة أو سكشن مفتوح لم يُنهَ بعد.',
+    U07: 'رقم المجموعة مستخدم بالفعل في هذا المستوى وهذا العام.',
+    U11: 'كود المقرر مستخدم بالفعل.',
+    U12: 'هذا المقرر مضاف بالفعل لهذا الفصل.',
+    U13: 'هذا المقرر مضاف بالفعل لهذه المجموعة.',
+    B01: 'المجموعة يجب أن تكون من نفس العام والمستوى، ولا يتغير ذلك بعد ربط المجموعات أو الطلاب.',
+    B02: 'لا يمكن إلغاء السكشن مع وجود تكليفات أو سكاشن مسجلة له.',
+    B19: 'لا يُلغى ما له محاضرات أو سكاشن مسجلة؛ يُغلق بدلاً من ذلك.',
+    'S4-2': 'نقل الفصل إلى عام دراسي آخر لمالك النظام فقط.',
+    'S4-3': 'حفظ فصل يبدأ آخر أسابيعه بعد تاريخ نهايته لمالك النظام فقط.',
+    'S4-4': 'تغيير تواريخ العام الدراسي لمالك النظام فقط، ولا يمكن تغيير فصل مغلق.',
     B20: 'دورا الأستاذ والمعيد يحتاجان ربط الحساب بسجل عضو هيئة تدريس، ولا يُمنح حساب النظام أي دور، ودورا المالك والمسؤول يمنحهما المالك فقط.'
   };
   var PAGE_SIZE = 50;
   var TERM_AR = { First: 'الفصل الأول', Second: 'الفصل الثاني', Summer: 'الفصل الصيفي' };
   var SEMSTATUS_AR = { Planned: 'مخطط', Active: 'جارٍ', Closed: 'مغلق' };
   var TYPE_AR = { Lecture: 'المحاضرات', Section: 'السكاشن' };
+  var OFFSTATUS_AR = { Planned: 'مخطط', Active: 'جارٍ', Closed: 'مغلق', Cancelled: 'ملغى' };
 
   var S = {
-    token: null, user: null, menus: [], grantable: [],
+    token: null, user: null, roles: [], menus: [], grantable: [],
     rows: [], total: 0, page: 1, current: null
   };
   var logLines = [];
@@ -179,7 +198,7 @@
   }
 
   function signOut(why) {
-    S.token = null; S.user = null; S.menus = []; S.current = null;
+    S.token = null; S.user = null; S.roles = []; S.menus = []; S.current = null;
     el('who').textContent = ''; el('btnOut').hidden = true;
     try { google.accounts.id.disableAutoSelect(); } catch (e) { /* not loaded */ }
     message(why ? 'bad' : '', why || '');
@@ -188,14 +207,14 @@
 
   // ------------------------------------------------------------------ home and menu
   var MENU = {
-    academic: { label: 'الهيكل الأكاديمي', hint: 'الأعوام والفصول والمستويات وسياسات الغياب', open: function () { openAcademic(); } },
+    academic: { label: 'الهيكل الأكاديمي', hint: 'الأعوام والفصول والمستويات والسياسات والمجموعات والمقررات', open: function () { openAcademic(); } },
     accounts: { label: 'الحسابات والأدوار', hint: 'إنشاء الحسابات ومنح الأدوار وتفعيلها', open: function () { openAccounts(); } }
   };
 
   function loadHome() {
     call('auth.me').then(function (res) {
       if (!res.success) { if (S.token) message('bad', failText(res)); return; }
-      S.user = res.data.user; S.menus = res.data.menus || [];
+      S.user = res.data.user; S.menus = res.data.menus || []; S.roles = res.data.roles || [];
       el('who').innerHTML = esc(S.user.DisplayName || S.user.Email) + '<br>' + esc(rolesText(res.data.roles));
       el('btnOut').hidden = false;
       el('homeHello').textContent = 'مرحباً، ' + (S.user.DisplayName || S.user.Email);
@@ -332,40 +351,69 @@
     });
   }
 
-  // ------------------------------------------------------------------ academic structure (step 4)
+  // ------------------------------------------------------------------ academic structure (steps 4 and 5)
   // One generic screen: a list, an add/edit form built from the entity's fields, and
   // per-row actions. The backend says in each list whether this user may edit (canEdit).
   function dates(a, b) { return '<span dir="ltr">' + esc(a) + '</span> إلى <span dir="ltr">' + esc(b) + '</span>'; }
   function opts(list, labels) { return list.map(function (v) { return { v: v, t: labels ? labels[v] : v }; }); }
-  var lookup = { years: [], semesters: [] };
+  function isOwner() { return (S.roles || []).indexOf('Owner') >= 0; }
+  var LOOKUP_OP = { years: 'years.list', semesters: 'semesters.list', levels: 'levels.list', courses: 'courses.list', groups: 'groups.list', offerings: 'offerings.list' };
+  var lookup = { years: [], semesters: [], levels: [], courses: [], groups: [], offerings: [] };
   function loadLookup(name) {
-    var op = name === 'years' ? 'years.list' : 'semesters.list';
-    return call(op, { pageSize: 200 }).then(function (res) { if (res.success) lookup[name] = res.data.rows; return res; });
+    var input = { pageSize: 200 };
+    if (name === 'offerings' && activeSemId()) input.semesterId = activeSemId();
+    return call(LOOKUP_OP[name], input).then(function (res) { if (res.success) lookup[name] = res.data.rows; return res; });
+  }
+  /** Loads the lookups one after the other (offerings need the terms first). */
+  function loadNeeds(list) {
+    return (list || []).reduce(function (p, name) { return p.then(function () { return loadLookup(name); }); }, Promise.resolve());
   }
   function semLabel(s) { return (TERM_AR[s.Term] || s.Term) + ' ' + (s.YearLabel || ''); }
+  function activeSem() { return lookup.semesters.filter(function (s) { return s.Status === 'Active'; })[0] || null; }
+  function activeSemId() { var s = activeSem(); return s ? s.SemesterID : ''; }
+  function currentYearId() { var y = lookup.years.filter(function (x) { return x.IsCurrent; })[0]; return y ? y.AcademicYearID : ''; }
+  function courseLabel(c) { return c.CourseCode + ' · ' + c.NameAr; }
+  function groupLabel(g) { return (g.LevelNameAr || '') + ' · مجموعة ' + g.GroupNumber; }
+  function statusChip(st) { return [[OFFSTATUS_AR[st] || st, st === 'Active' ? 'on' : (st === 'Closed' || st === 'Cancelled' ? 'off' : '')]]; }
+  /** Status buttons for offerings and group offerings: forward only; Cancelled only with no sessions (checked by the server). */
+  function statusActions(op, key, id, st, name) {
+    var input = function (to) { var o = { status: to }; o[key] = id; return o; };
+    var out = [];
+    if (st === 'Planned') out.push({ label: 'تفعيل', op: op, input: input('Active'), ok: 'تم التفعيل.' });
+    if (st === 'Active') out.push({ label: 'إغلاق', op: op, input: input('Closed'), ok: 'تم الإغلاق.', danger: true,
+      confirm: 'إغلاق «' + name + '» نهائياً؟ لا يمكن إعادة فتحه.' });
+    if (st === 'Planned' || st === 'Active') out.push({ label: 'إلغاء', op: op, input: input('Cancelled'), ok: 'تم الإلغاء.', danger: true,
+      confirm: 'إلغاء «' + name + '» نهائياً؟ لا يُسمح بالإلغاء إذا وُجدت محاضرات أو سكاشن، وعندها يُغلق بدلاً من ذلك.' });
+    return out;
+  }
 
   var ENT = {
     years: {
       title: 'الأعوام الدراسية', list: 'years.list', id: 'AcademicYearID', idKey: 'academicYearId',
       create: 'years.create', update: 'years.update',
+      hint: 'تغيير تواريخ عام مسجل لمالك النظام فقط، وتتحرك معه الفصول: الفصل الذي يبدأ مع بداية العام أو ينتهي مع نهايته يتبع التاريخ الجديد، وأي فصل يخرج عن التواريخ الجديدة يُقص ليناسبها.',
       fields: [
         { k: 'yearLabel', col: 'YearLabel', label: 'العام', type: 'text', ltr: true, ph: '2026/2027', req: true },
-        { k: 'startDate', col: 'StartDate', label: 'تاريخ بداية العام', type: 'date', req: true },
-        { k: 'endDate', col: 'EndDate', label: 'تاريخ نهاية العام', type: 'date', req: true }
+        { k: 'startDate', col: 'StartDate', label: 'تاريخ بداية العام', type: 'date', req: true, ownerOnlyEdit: true },
+        { k: 'endDate', col: 'EndDate', label: 'تاريخ نهاية العام', type: 'date', req: true, ownerOnlyEdit: true }
       ],
       head: function (r) { return r.YearLabel; },
       body: function (r) { return dates(r.StartDate, r.EndDate) + '<br><span class="muted">عدد الفصول: ' + r.Semesters + '</span>'; },
       chips: function (r) { return r.IsCurrent ? [['العام الحالي', 'on']] : []; },
       actions: function (r) {
         return r.IsCurrent ? [] : [{ label: 'تعيين كعام حالي', op: 'years.setCurrent', input: { academicYearId: r.AcademicYearID }, ok: 'تم تعيين العام الحالي.' }];
+      },
+      okText: function (res) {
+        var n = res.data && res.data.termsMoved ? res.data.termsMoved.length : 0;
+        return 'تم الحفظ.' + (n ? ' وتحركت معه تواريخ ' + n + ' فصل.' : '');
       }
     },
     semesters: {
       title: 'الفصول الدراسية', list: 'semesters.list', id: 'SemesterID', idKey: 'semesterId',
       create: 'semesters.create', update: 'semesters.update', needs: ['years'],
-      hint: 'يبدأ الفصل «مخططاً»، ثم «جارٍ» بعد ضبط سياستي الغياب، ثم «مغلق» نهائياً. الأسبوع الأول هو 7 أيام تبدأ من تاريخ بداية الفصل.',
+      hint: 'يبدأ الفصل «مخططاً»، ثم «جارٍ» بعد ضبط سياستي الغياب، ثم «مغلق» نهائياً. الأسبوع الأول هو 7 أيام تبدأ من تاريخ بداية الفصل. نقل الفصل إلى عام آخر، وحفظ فصل يبدأ آخر أسابيعه بعد تاريخ نهايته، لمالك النظام فقط.',
       fields: [
-        { k: 'academicYearId', col: 'AcademicYearID', label: 'العام الدراسي', type: 'select', createOnly: true, req: true,
+        { k: 'academicYearId', col: 'AcademicYearID', label: 'العام الدراسي', type: 'select', req: true, ownerOnlyEdit: true, def: currentYearId,
           options: function () { return lookup.years.map(function (y) { return { v: y.AcademicYearID, t: y.YearLabel }; }); } },
         { k: 'term', col: 'Term', label: 'الفصل', type: 'select', req: true, options: function () { return opts(['First', 'Second', 'Summer'], TERM_AR); } },
         { k: 'startDate', col: 'StartDate', label: 'تاريخ بداية الفصل (أول يوم في الأسبوع الأول)', type: 'date', req: true },
@@ -417,14 +465,116 @@
           (r.Notes ? '<br><span class="muted">' + esc(r.Notes) + '</span>' : '');
       },
       chips: function () { return []; }
+    },
+    groups: {
+      title: 'المجموعات', list: 'groups.list', id: 'GroupID', idKey: 'groupId',
+      create: 'groups.create', update: 'groups.update', needs: ['years', 'levels'], search: true,
+      hint: 'كل مجموعة تتبع عاماً دراسياً ومستوى، ولها رقم لا يتكرر في نفس المستوى والعام.',
+      fields: [
+        { k: 'academicYearId', col: 'AcademicYearID', label: 'العام الدراسي', type: 'select', req: true, def: currentYearId,
+          options: function () { return lookup.years.map(function (y) { return { v: y.AcademicYearID, t: y.YearLabel }; }); } },
+        { k: 'levelId', col: 'LevelID', label: 'المستوى', type: 'select', req: true,
+          options: function () { return lookup.levels.filter(function (l) { return l.IsActive; }).map(function (l) { return { v: l.LevelID, t: l.NameAr }; }); } },
+        { k: 'groupNumber', col: 'GroupNumber', label: 'رقم المجموعة', type: 'number', req: true },
+        { k: 'isActive', col: 'IsActive', label: 'المجموعة مفعّلة', type: 'check', updateOnly: true }
+      ],
+      add2: {
+        label: '+ إضافة عدة مجموعات مرة واحدة (من رقم إلى رقم)', title: 'إضافة عدة مجموعات', op: 'groups.createRange',
+        fields: [
+          { k: 'academicYearId', label: 'العام الدراسي', type: 'select', req: true, def: currentYearId,
+            options: function () { return lookup.years.map(function (y) { return { v: y.AcademicYearID, t: y.YearLabel }; }); } },
+          { k: 'levelId', label: 'المستوى', type: 'select', req: true,
+            options: function () { return lookup.levels.filter(function (l) { return l.IsActive; }).map(function (l) { return { v: l.LevelID, t: l.NameAr }; }); } },
+          { k: 'fromNumber', label: 'من رقم', type: 'number', req: true, def: function () { return 1; } },
+          { k: 'toNumber', label: 'إلى رقم', type: 'number', req: true }
+        ],
+        okText: function (res) {
+          var d = res.data || {};
+          return 'تمت إضافة ' + (d.created || []).length + ' مجموعة.' + ((d.skippedNumbers || []).length ? ' الأرقام الموجودة من قبل لم تتكرر: ' + d.skippedNumbers.join('، ') + '.' : '');
+        }
+      },
+      head: function (r) { return groupLabel(r); },
+      body: function (r) { return '<span class="muted">' + esc(r.YearLabel) + ' · عدد المقررات: ' + r.Offerings + '</span>'; },
+      chips: function (r) { return [[r.IsActive ? 'مفعّلة' : 'غير مفعّلة', r.IsActive ? 'on' : 'off']]; }
+    },
+    courses: {
+      title: 'المقررات', list: 'courses.list', id: 'CourseID', idKey: 'courseId',
+      create: 'courses.create', update: 'courses.update', needs: ['courses'], search: true,
+      hint: 'المتطلب السابق للعلم فقط، ولا يمنع التسجيل.',
+      fields: [
+        { k: 'courseCode', col: 'CourseCode', label: 'كود المقرر', type: 'text', ltr: true, ph: 'BIS201', req: true },
+        { k: 'nameAr', col: 'NameAr', label: 'الاسم بالعربي', type: 'text', req: true },
+        { k: 'nameEn', col: 'NameEn', label: 'الاسم بالإنجليزي', type: 'text', ltr: true, req: true },
+        { k: 'creditHours', col: 'CreditHours', label: 'الساعات المعتمدة (1 إلى 6)', type: 'number', req: true },
+        { k: 'theoryHours', col: 'TheoryHours', label: 'الساعات النظرية (0 إلى 6)', type: 'number', req: true },
+        { k: 'practicalHours', col: 'PracticalHours', label: 'الساعات العملية (0 إلى 6)', type: 'number', req: true, def: function () { return 0; } },
+        { k: 'prerequisiteCourseId', col: 'PrerequisiteCourseID', label: 'المتطلب السابق (اختياري)', type: 'select', optional: true, clearKey: 'clearPrerequisite',
+          options: function (row) {
+            return lookup.courses.filter(function (c) { return !row || c.CourseID !== row.CourseID; }).map(function (c) { return { v: c.CourseID, t: courseLabel(c) }; });
+          } },
+        { k: 'isActive', col: 'IsActive', label: 'المقرر مفعّل', type: 'check', updateOnly: true }
+      ],
+      head: function (r) { return courseLabel(r); },
+      body: function (r) {
+        return '<span dir="ltr">' + esc(r.NameEn) + '</span><br><span class="muted">ساعات معتمدة ' + r.CreditHours + ' · نظري ' + r.TheoryHours + ' · عملي ' + r.PracticalHours +
+          '<br>' + (r.PrerequisiteCode ? 'المتطلب السابق: ' + esc(r.PrerequisiteCode + ' · ' + r.PrerequisiteNameAr) : 'بدون متطلب سابق') + '</span>';
+      },
+      chips: function (r) { return [[r.IsActive ? 'مفعّل' : 'غير مفعّل', r.IsActive ? 'on' : 'off']]; }
+    },
+    offerings: {
+      title: 'مقررات الفصل', list: 'offerings.list', id: 'OfferingID', idKey: 'offeringId',
+      create: 'offerings.create', update: 'offerings.update', needs: ['semesters', 'courses', 'levels'], search: true,
+      listInput: function () { return activeSemId() ? { semesterId: activeSemId() } : {}; },
+      hint: 'مقرر في فصل لمستوى. بعد إضافته اضغط «إضافة لكل مجموعات المستوى». تُعرض مقررات الفصل الجاري.',
+      fields: [
+        { k: 'semesterId', col: 'SemesterID', label: 'الفصل', type: 'select', req: true, createOnly: true, def: activeSemId,
+          options: function () { return lookup.semesters.filter(function (s) { return s.Status !== 'Closed'; }).map(function (s) { return { v: s.SemesterID, t: semLabel(s) }; }); } },
+        { k: 'courseId', col: 'CourseID', label: 'المقرر', type: 'select', req: true, createOnly: true,
+          options: function () { return lookup.courses.filter(function (c) { return c.IsActive; }).map(function (c) { return { v: c.CourseID, t: courseLabel(c) }; }); } },
+        { k: 'levelId', col: 'LevelID', label: 'المستوى', type: 'select', req: true, createOnly: true,
+          options: function () { return lookup.levels.filter(function (l) { return l.IsActive; }).map(function (l) { return { v: l.LevelID, t: l.NameAr }; }); } },
+        { k: 'hasSection', col: 'HasSection', label: 'للمقرر سكشن', type: 'check', def: function () { return true; } }
+      ],
+      head: function (r) { return r.CourseCode + ' · ' + r.CourseNameAr; },
+      body: function (r) {
+        return '<span class="muted">' + esc(r.LevelNameAr) + ' · ' + esc((TERM_AR[r.Term] || r.Term) + ' ' + r.YearLabel) +
+          '<br>سكشن: ' + (r.HasSection ? 'نعم' : 'لا') + ' · المجموعات: ' + r.GroupsLinked + ' من ' + r.GroupsInLevel + '</span>';
+      },
+      chips: function (r) { return statusChip(r.Status); },
+      editable: function (r) { return r.Status === 'Planned' || r.Status === 'Active'; },
+      actions: function (r) {
+        var out = [];
+        if ((r.Status === 'Planned' || r.Status === 'Active') && r.GroupsLinked < r.GroupsInLevel) {
+          out.push({ label: 'إضافة لكل مجموعات المستوى', op: 'cgos.createForAllGroups', input: { offeringId: r.OfferingID },
+            okFn: function (res) { return 'تمت إضافة المقرر إلى ' + (res.data.created || []).length + ' مجموعة.'; } });
+        }
+        return out.concat(statusActions('offerings.setStatus', 'offeringId', r.OfferingID, r.Status, r.CourseCode));
+      }
+    },
+    cgos: {
+      title: 'مقررات المجموعات', list: 'cgos.list', id: 'CGOID', create: 'cgos.create', needs: ['semesters', 'offerings', 'groups'], search: true,
+      listInput: function () { return activeSemId() ? { semesterId: activeSemId() } : {}; },
+      hint: 'كل مقرر لكل مجموعة في الفصل الجاري. للإضافة السريعة استخدم «إضافة لكل مجموعات المستوى» في «مقررات الفصل».',
+      fields: [
+        { k: 'offeringId', col: 'OfferingID', label: 'مقرر الفصل', type: 'select', req: true,
+          options: function () { return lookup.offerings.filter(function (o) { return o.Status === 'Planned' || o.Status === 'Active'; }).map(function (o) { return { v: o.OfferingID, t: o.CourseCode + ' · ' + o.CourseNameAr + ' (' + o.LevelNameAr + ')' }; }); } },
+        { k: 'groupId', col: 'GroupID', label: 'المجموعة', type: 'select', req: true,
+          options: function () { return lookup.groups.filter(function (g) { return g.IsActive; }).map(function (g) { return { v: g.GroupID, t: groupLabel(g) + ' (' + g.YearLabel + ')' }; }); } }
+      ],
+      head: function (r) { return r.CourseCode + ' · ' + r.CourseNameAr; },
+      body: function (r) { return '<span class="muted">' + esc(r.LevelNameAr) + ' · مجموعة ' + r.GroupNumber + ' · ' + esc((TERM_AR[r.Term] || r.Term) + ' ' + r.YearLabel) + '</span>'; },
+      chips: function (r) { return statusChip(r.Status); },
+      editable: function () { return false; },
+      actions: function (r) { return statusActions('cgos.setStatus', 'cgoId', r.CGOID, r.Status, r.CourseCode + ' · مجموعة ' + r.GroupNumber); }
     }
   };
 
-  var E = { name: null, rows: [], canEdit: false, editing: null };
+  var E = { name: null, rows: [], canEdit: false, editing: null, mode: null };
+  var AC_ORDER = ['years', 'semesters', 'levels', 'policies', 'groups', 'courses', 'offerings', 'cgos'];
 
   function openAcademic() {
     var m = el('acMenu'); m.innerHTML = '';
-    ['years', 'semesters', 'levels', 'policies'].forEach(function (k) {
+    AC_ORDER.forEach(function (k) {
       var b = document.createElement('button');
       b.innerHTML = '<b>' + esc(ENT[k].title) + '</b>';
       b.onclick = function () { message(); openEntity(k); };
@@ -434,37 +584,46 @@
   }
 
   function openEntity(name) {
-    E.name = name; E.editing = null;
+    E.name = name; E.editing = null; E.mode = null;
     var ent = ENT[name];
     el('eTitle').textContent = ent.title;
     el('eHint').textContent = ent.hint || '';
     el('eForm').hidden = true;
+    el('eAdd').hidden = true; el('eAdd2').hidden = true;
+    el('eFilter').hidden = !ent.search; el('eSearch').value = '';
     el('eList').innerHTML = '';
     show('vEntity');
-    var needs = (ent.needs || []).map(loadLookup);
-    Promise.all(needs).then(function () { return loadEntity(); });
+    loadNeeds(ent.needs).then(function () { return loadEntity(); });
   }
 
   function loadEntity() {
     var ent = ENT[E.name];
-    return call(ent.list, { pageSize: 200 }).then(function (res) {
+    var input = Object.assign({ pageSize: 200 }, ent.listInput ? ent.listInput() : {});
+    return call(ent.list, input).then(function (res) {
       if (!res.success) { message('bad', failText(res)); return; }
-      E.rows = res.data.rows; E.canEdit = res.data.canEdit === true;
+      E.rows = res.data.rows; E.canEdit = res.data.canEdit === true; E.total = res.data.total;
       el('eAdd').hidden = !E.canEdit;
+      el('eAdd2').hidden = !(E.canEdit && ent.add2);
+      if (ent.add2) el('eAdd2').textContent = ent.add2.label;
       renderEntity();
     });
   }
 
   function renderEntity() {
     var ent = ENT[E.name], box = el('eList');
+    var q = el('eSearch').value.trim().toLowerCase();
     box.innerHTML = '';
-    if (!E.rows.length) box.innerHTML = '<p class="muted">لا توجد سجلات بعد.</p>';
+    if (!E.rows.length) { box.innerHTML = '<p class="muted">لا توجد سجلات بعد.</p>'; return; }
+    var shown = 0;
+    var countLine = document.createElement('p'); countLine.className = 'muted count'; box.appendChild(countLine);
     E.rows.forEach(function (r) {
       var card = document.createElement('div');
       card.className = 'card';
       card.innerHTML = '<b>' + esc(ent.head(r)) + '</b> ' +
         ent.chips(r).map(function (c) { return '<span class="chip ' + c[1] + '">' + esc(c[0]) + '</span>'; }).join('') +
         '<div style="margin-top:6px">' + ent.body(r) + '</div>';
+      if (q && card.textContent.toLowerCase().indexOf(q) < 0) return;
+      shown++;
       if (E.canEdit) {
         var act = document.createElement('div'); act.className = 'actions';
         if (!ent.editable || ent.editable(r)) {
@@ -475,37 +634,45 @@
         (ent.actions ? ent.actions(r) : []).forEach(function (a) {
           var b = document.createElement('button'); b.textContent = a.label; if (a.danger) b.className = 'danger';
           b.onclick = function () {
-            var go = function () { busyButton(b, call(a.op, a.input)).then(function (res) { afterEntity(res, a.ok); }); };
+            var go = function () {
+              busyButton(b, call(a.op, a.input)).then(function (res) { afterEntity(res, res.success && a.okFn ? a.okFn(res) : a.ok); });
+            };
             if (a.confirm) confirmSheet(a.confirm, go); else go();
           };
           act.appendChild(b);
         });
-        card.appendChild(act);
+        if (act.children.length) card.appendChild(act);
       }
       box.appendChild(card);
     });
+    countLine.textContent = q ? 'المعروض ' + shown + ' من ' + E.rows.length : 'العدد: ' + E.rows.length + (E.total > E.rows.length ? ' (من ' + E.total + ')' : '');
   }
 
-  function openForm(row) {
+  /** Fields of the form being shown: the entity's own, or its second add form (add2). */
+  function formFields() { return E.mode === 'add2' ? ENT[E.name].add2.fields : ENT[E.name].fields; }
+  function lockedField(fd, row) { return !!row && (fd.lockOnEdit || (fd.ownerOnlyEdit && !isOwner())); }
+
+  function openForm(row, mode) {
     var ent = ENT[E.name];
-    E.editing = row || null;
-    el('eFormTitle').textContent = row ? 'تعديل: ' + ent.head(row) : 'إضافة';
+    E.editing = row || null; E.mode = mode || null;
+    el('eFormTitle').textContent = mode === 'add2' ? ent.add2.title : (row ? 'تعديل: ' + ent.head(row) : 'إضافة');
     var f = el('eFields'); f.innerHTML = '';
-    ent.fields.forEach(function (fd) {
+    formFields().forEach(function (fd) {
       if (row && fd.createOnly) return;
       if (!row && fd.updateOnly) return;
-      var v = row ? row[fd.col] : '';
-      var id = 'f_' + fd.k, html;
+      var v = row ? row[fd.col] : (fd.def ? fd.def() : '');
+      var id = 'f_' + fd.k, html, lock = lockedField(fd, row);
       if (fd.type === 'check') {
         html = '<label class="check"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + '> ' + esc(fd.label) + '</label>';
       } else {
-        html = '<label for="' + id + '">' + esc(fd.label) + '</label>';
+        html = '<label for="' + id + '">' + esc(fd.label) + (lock && fd.ownerOnlyEdit ? ' <span class="muted">(يعدّله مالك النظام فقط)</span>' : '') + '</label>';
         if (fd.type === 'select') {
-          html += '<select id="' + id + '"' + (row && fd.lockOnEdit ? ' disabled' : '') + '><option value="">اختر…</option>' +
-            fd.options().map(function (o) { return '<option value="' + esc(o.v) + '"' + (String(v) === String(o.v) ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('') + '</select>';
+          html += '<select id="' + id + '"' + (lock ? ' disabled' : '') + '><option value="">' + (fd.optional ? 'بدون' : 'اختر…') + '</option>' +
+            fd.options(row).map(function (o) { return '<option value="' + esc(o.v) + '"' + (String(v) === String(o.v) ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('') + '</select>';
         } else {
           html += '<input id="' + id + '" type="' + (fd.type === 'number' ? 'text' : fd.type) + '"' + (fd.type === 'number' ? ' inputmode="numeric"' : '') +
-            (fd.ltr ? ' class="ltr"' : '') + (fd.ph ? ' placeholder="' + esc(fd.ph) + '"' : '') + ' value="' + esc(v === undefined || v === null ? '' : v) + '" autocomplete="off">';
+            (lock ? ' disabled' : '') + (fd.ltr ? ' class="ltr"' : '') + (fd.ph ? ' placeholder="' + esc(fd.ph) + '"' : '') +
+            ' value="' + esc(v === undefined || v === null ? '' : v) + '" autocomplete="off">';
         }
       }
       html += '<div class="err" id="' + id + '_err"></div>';
@@ -526,14 +693,19 @@
   }
 
   function saveForm() {
-    var ent = ENT[E.name], row = E.editing, input = {}, missing = false;
-    ent.fields.forEach(function (fd) {
+    var ent = ENT[E.name], row = E.editing, input = {}, missing = false, add2 = E.mode === 'add2';
+    formFields().forEach(function (fd) {
       if (row && fd.createOnly) return;
       if (!row && fd.updateOnly) return;
-      var v = readField(fd);
       el('f_' + fd.k + '_err').textContent = '';
+      if (row && fd.ownerOnlyEdit && !isOwner()) return;            // shown, not sent
+      var v = readField(fd);
       if (row && fd.lockOnEdit) v = row[fd.col];
-      if (v === undefined) { if (fd.req && (!row || ent.setStyle)) { el('f_' + fd.k + '_err').textContent = FIELD_AR.REQUIRED; missing = true; } return; }
+      if (v === undefined) {
+        if (row && fd.clearKey && row[fd.col]) { input[fd.clearKey] = true; return; }
+        if (fd.req && (!row || ent.setStyle)) { el('f_' + fd.k + '_err').textContent = FIELD_AR.REQUIRED; missing = true; }
+        return;
+      }
       if (row && !ent.setStyle && String(v) === String(row[fd.col])) return;   // send only what changed
       input[fd.k] = v;
     });
@@ -542,7 +714,7 @@
       if (!Object.keys(input).length) { message('', 'لم يتغير شيء.'); el('eForm').hidden = true; return; }
       input[ent.idKey] = row[ent.id];
     }
-    var op = row && !ent.setStyle ? ent.update : ent.create;
+    var op = add2 ? ent.add2.op : (row && !ent.setStyle ? ent.update : ent.create);
     busyButton(el('eSave'), call(op, input)).then(function (res) {
       (res.fieldErrors || []).forEach(function (fe) {
         var k = String(fe.field).replace(/^input\./, ''), box = el('f_' + k + '_err');
@@ -551,7 +723,8 @@
       if (!res.success) { message('bad', failText(res)); return; }
       el('eForm').hidden = true;
       if (res.data && res.data.changed === false) { message('', 'لم يتغير شيء.'); return; }
-      afterEntity(res, 'تم الحفظ.');
+      var okText = add2 ? ent.add2.okText(res) : (ent.okText ? ent.okText(res) : 'تم الحفظ.');
+      afterEntity(res, okText);
     });
   }
 
@@ -560,8 +733,7 @@
     var w = warningsText(res);
     message(w ? 'warn' : 'ok', esc(okText) + (w ? '<br>' + w : ''));
     window.scrollTo(0, 0);
-    var needs = (ENT[E.name].needs || []).map(loadLookup);
-    Promise.all(needs).then(loadEntity);
+    loadNeeds(ENT[E.name].needs).then(loadEntity);
   }
 
   // ------------------------------------------------------------------ confirmation sheet
@@ -644,6 +816,8 @@
       if (to) go(); else confirmSheet('إيقاف هذا الحساب؟ لن يتمكن صاحبه من الدخول، ويخرج من النظام في طلبه التالي. يمكن تفعيله لاحقاً.', go);
     };
     el('eAdd').onclick = function () { message(); openForm(null); };
+    el('eAdd2').onclick = function () { message(); openForm(null, 'add2'); };
+    el('eSearch').oninput = function () { renderEntity(); };
     el('eSave').onclick = saveForm;
     el('eCancel').onclick = function () { el('eForm').hidden = true; };
     el('confirmYes').onclick = function () { var a = confirmAction; closeSheet(); if (a) a(); };
