@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#1e3a8a">
   <title>نظام الحضور</title>
-  <!-- Attendance System pages, Phase 3 Stage D step 4, version 0.6.0 -->
+  <!-- Attendance System pages, Phase 3 Stage D step 5, version 0.7.0 -->
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; font-size: 16px; color: #0f172a; background: #f1f5f9; line-height: 1.5; }
@@ -54,6 +54,7 @@
     #busy { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: #f59e0b; display: none; z-index: 20; }
     details { margin-top: 24px; }
     pre { direction: ltr; text-align: left; background: #e2e8f0; padding: 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+    .count { margin: 6px 0 0; }
     [hidden] { display: none !important; }
   </style>
   <script src="config.js"></script>
@@ -177,7 +178,8 @@
         <h2 style="flex:2" id="eTitle"></h2>
         <button id="eAdd" style="flex:0 0 auto" hidden>+ إضافة</button>
       </div>
-      <div id="eFilter"></div>
+      <button class="secondary" id="eAdd2" hidden style="width:100%;margin-bottom:6px"></button>
+      <div id="eFilter" hidden><input id="eSearch" type="search" placeholder="بحث في القائمة…" autocomplete="off"></div>
       <p class="muted" id="eHint"></p>
       <div class="card" id="eForm" hidden>
         <b id="eFormTitle"></b>
@@ -195,7 +197,7 @@
       <summary class="muted">تفاصيل تقنية (للدعم)</summary>
       <pre id="log"></pre>
     </details>
-    <p class="muted" dir="ltr" style="text-align:center">Attendance pages 0.6.0</p>
+    <p class="muted" dir="ltr" style="text-align:center">Attendance pages 0.7.0</p>
   </main>
 
   <!-- Confirmation sheet (no browser pop-ups) -->
