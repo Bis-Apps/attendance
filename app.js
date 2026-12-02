@@ -1,11 +1,13 @@
 /*
  * Attendance System - pages: app.js
- * Phase 3, Stage D, step 5 (groups and courses). Version 0.7.0 (2 Dec 2026: automatic course/group links)
+ * Phase 3, Stage D, step 6 (staff and teaching assignments). Version 0.8.0
  *
  * Sign-in (as proven in step 1c), the menu built from the user's roles, the
  * accounts screens (Owner and Admin) and the academic structure screens (step 4:
  * years, terms, levels, absence policies; step 5: groups, courses, term offerings and
- * group offerings; Supervisors see them read-only). The page only shows and asks: every rule and
+ * group offerings; Supervisors see them read-only) and the staff screens (step 6: staff,
+ * sign-in accounts for staff, teaching assignments; Professors and TAs see their own
+ * assignments). The page only shows and asks: every rule and
  * permission is checked again by the backend (Stage B 3, "hiding is not security").
  * The session token is kept in page memory only (Stage B 2): closing or reloading
  * the page signs out.
@@ -38,7 +40,18 @@
     INVALID_COURSE_CODE: 'الكود حروف إنجليزية كبيرة وأرقام فقط، مثل BIS201.',
     PREREQ_SELF: 'لا يكون المقرر متطلباً لنفسه.',
     PREREQ_LOOP: 'هذا الاختيار يجعل المتطلبات تدور في حلقة.',
-    WRONG_YEAR_OR_LEVEL: 'المجموعة ليست من عام ومستوى هذا المقرر.'
+    WRONG_YEAR_OR_LEVEL: 'المجموعة ليست من عام ومستوى هذا المقرر.',
+    STAFF_NOT_ACTIVE: 'عضو هيئة التدريس ليس في حالة «يعمل».',
+    CGO_CLOSED: 'المقرر مغلق أو ملغى لهذه المجموعة.',
+    NO_SECTION: 'هذا المقرر ليس له سكشن.',
+    NEEDS_FACULTY: 'المحاضرات لأعضاء هيئة التدريس فقط (أستاذ، أستاذ مساعد، مدرس).',
+    OUTSIDE_TERM: 'التاريخ خارج تواريخ الفصل.',
+    ALREADY_ASSIGNED: 'مكلّف بالفعل بهذا المقرر لهذه المجموعة في نفس الفترة.',
+    MAIN_TAKEN: 'للمجموعة القائم الأساسي المسموح به في هذه الفترة (محاضر واحد، أو اثنان للسكشن). اختر «بديل» أو أنهِ التكليف الحالي.',
+    NOT_LINKED: 'مجموعات غير مرتبطة بهذا المقرر.',
+    NO_GROUPS: 'لا توجد مجموعات مفتوحة لهذا المقرر.',
+    HAS_LECTURES: 'له تكليفات محاضرات قائمة، فلا يتغير لقبه إلى لقب لا يُسمح له بالمحاضرات.',
+    INVALID_LIST: 'قائمة غير صحيحة.'
   };
   var RULE_AR = {
     U24: 'لكل بريد إلكتروني حساب واحد فقط.',
@@ -59,18 +72,30 @@
     U12: 'هذا المقرر مضاف بالفعل لهذا الفصل.',
     U13: 'هذا المقرر مضاف بالفعل لهذه المجموعة.',
     B01: 'المجموعة يجب أن تكون من نفس العام والمستوى، ولا يتغير ذلك بعد ربط المجموعات أو الطلاب.',
-    B02: 'لا يمكن إلغاء السكشن مع وجود تكليفات أو سكاشن مسجلة له.',
+    B02: 'السكشن للمقررات التي لها سكشن فقط، ولا يُلغى السكشن مع وجود تكليفات أو سكاشن مسجلة له.',
     B19: 'لا يُلغى ما له محاضرات أو سكاشن مسجلة؛ يُغلق بدلاً من ذلك.',
     'S4-2': 'نقل الفصل إلى عام دراسي آخر لمالك النظام فقط.',
     'S4-3': 'حفظ فصل يبدأ آخر أسابيعه بعد تاريخ نهايته لمالك النظام فقط.',
     'S4-4': 'تغيير تواريخ العام الدراسي لمالك النظام فقط، ولا يمكن تغيير فصل مغلق.',
-    B20: 'دورا الأستاذ والمعيد يحتاجان ربط الحساب بسجل عضو هيئة تدريس، ولا يُمنح حساب النظام أي دور، ودورا المالك والمسؤول يمنحهما المالك فقط.'
+    B20: 'دورا الأستاذ والمعيد يحتاجان ربط الحساب بسجل عضو هيئة تدريس، ولا يُمنح حساب النظام أي دور، ودورا المالك والمسؤول يمنحهما المالك فقط.',
+    U14: 'لكل بريد إلكتروني سجل واحد في هيئة التدريس.',
+    U15: 'لا يتكرر تكليف نفس العضو بنفس المقرر والمجموعة والنوع في فترتين متداخلتين.',
+    B03: 'المحاضرات لأعضاء هيئة التدريس (أستاذ، أستاذ مساعد، مدرس) فقط، والسكاشن لأي لقب.',
+    B04: 'التكليف الجديد لعضو في حالة «يعمل» فقط.',
+    'S6-1': 'في الوقت نفسه: محاضر أساسي واحد للمجموعة، وحتى اثنين أساسيين للسكشن. البدلاء بلا حد.',
+    'S6-2': 'تاريخا التكليف داخل تواريخ الفصل.',
+    'S6-3': 'لا تكليف جديد لمقرر مغلق أو ملغى.'
   };
   var PAGE_SIZE = 50;
   var TERM_AR = { First: 'الفصل الأول', Second: 'الفصل الثاني', Summer: 'الفصل الصيفي' };
   var SEMSTATUS_AR = { Planned: 'مخطط', Active: 'جارٍ', Closed: 'مغلق' };
   var TYPE_AR = { Lecture: 'المحاضرات', Section: 'السكاشن' };
   var OFFSTATUS_AR = { Planned: 'مخطط', Active: 'جارٍ', Closed: 'مغلق', Cancelled: 'ملغى' };
+  var TITLE_AR = { Professor: 'أستاذ', AssociateProfessor: 'أستاذ مساعد', Lecturer: 'مدرس', AssistantLecturer: 'مدرس مساعد', TeachingAssistant: 'معيد' };
+  var STAFFSTATUS_AR = { Active: 'يعمل', OnLeave: 'في إجازة', Inactive: 'متوقف' };
+  var ASGROLE_AR = { Main: 'أساسي', Substitute: 'بديل' };
+  var ONE_TYPE_AR = { Lecture: 'محاضرة', Section: 'سكشن' };
+  var ASGSTATE_AR = { Current: 'قائم', Upcoming: 'يبدأ لاحقاً', Ended: 'منتهٍ' };
 
   var S = {
     token: null, user: null, roles: [], menus: [], grantable: [],
@@ -213,8 +238,10 @@
 
   // ------------------------------------------------------------------ home and menu
   var MENU = {
-    academic: { label: 'الهيكل الأكاديمي', hint: 'الأعوام والفصول والمستويات والسياسات والمجموعات والمقررات', open: function () { openAcademic(); } },
-    accounts: { label: 'الحسابات والأدوار', hint: 'إنشاء الحسابات ومنح الأدوار وتفعيلها', open: function () { openAccounts(); } }
+    academic: { label: 'الهيكل الأكاديمي', hint: 'الأعوام والفصول والمستويات والسياسات والمجموعات والمقررات', open: function () { openSection('academic'); } },
+    teaching: { label: 'هيئة التدريس والتكليفات', hint: 'أعضاء هيئة التدريس وحساباتهم، ومن يدرّس ماذا لكل مجموعة', open: function () { openSection('teaching'); } },
+    accounts: { label: 'الحسابات والأدوار', hint: 'إنشاء الحسابات ومنح الأدوار وتفعيلها', open: function () { openAccounts(); } },
+    myteaching: { label: 'تكليفاتي', hint: 'المقررات والمجموعات المكلّف بها', open: function () { openEntity('myassignments'); } }
   };
 
   function loadHome() {
@@ -363,8 +390,8 @@
   function dates(a, b) { return '<span dir="ltr">' + esc(a) + '</span> إلى <span dir="ltr">' + esc(b) + '</span>'; }
   function opts(list, labels) { return list.map(function (v) { return { v: v, t: labels ? labels[v] : v }; }); }
   function isOwner() { return (S.roles || []).indexOf('Owner') >= 0; }
-  var LOOKUP_OP = { years: 'years.list', semesters: 'semesters.list', levels: 'levels.list', courses: 'courses.list', groups: 'groups.list', offerings: 'offerings.list' };
-  var lookup = { years: [], semesters: [], levels: [], courses: [], groups: [], offerings: [] };
+  var LOOKUP_OP = { years: 'years.list', semesters: 'semesters.list', levels: 'levels.list', courses: 'courses.list', groups: 'groups.list', offerings: 'offerings.list', staff: 'staff.list' };
+  var lookup = { years: [], semesters: [], levels: [], courses: [], groups: [], offerings: [], staff: [] };
   function loadLookup(name) {
     var input = { pageSize: 200 };
     if (name === 'offerings' && activeSemId()) input.semesterId = activeSemId();
@@ -380,6 +407,25 @@
   function currentYearId() { var y = lookup.years.filter(function (x) { return x.IsCurrent; })[0]; return y ? y.AcademicYearID : ''; }
   function courseLabel(c) { return c.CourseCode + ' · ' + c.NameAr; }
   function groupLabel(g) { return (g.LevelNameAr || '') + ' · مجموعة ' + g.GroupNumber; }
+  function staffLabel(s) { return s.NameAr + ' · ' + (TITLE_AR[s.AcademicTitle] || s.AcademicTitle); }
+  function todayStr() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  /** The active groups of the chosen term course's level and year (for the assignment form). */
+  function groupsOfOffering(offeringId) {
+    var o = lookup.offerings.filter(function (x) { return x.OfferingID === offeringId; })[0];
+    if (!o) return [];
+    var sem = lookup.semesters.filter(function (s) { return s.SemesterID === o.SemesterID; })[0] || {};
+    return lookup.groups.filter(function (g) { return g.IsActive && g.LevelID === o.LevelID && g.AcademicYearID === sem.AcademicYearID; })
+      .map(function (g) { return { v: g.GroupID, t: String(g.GroupNumber) }; });
+  }
+  function asgCard(r) {
+    return '<span class="muted">' + esc(r.LevelNameAr) + ' · مجموعة ' + r.GroupNumber + ' · ' + esc((TERM_AR[r.Term] || r.Term) + ' ' + r.YearLabel) +
+      '<br>من <span dir="ltr">' + esc(r.ValidFrom) + '</span>' + (r.ValidTo ? ' إلى <span dir="ltr">' + esc(r.ValidTo) + '</span>' : ' (مستمر)') +
+      (r.Notes ? '<br>' + esc(r.Notes) : '') + '</span>';
+  }
+  function asgChips(r) {
+    return [[ONE_TYPE_AR[r.SessionType] || r.SessionType, ''], [ASGROLE_AR[r.AssignmentRole] || r.AssignmentRole, r.AssignmentRole === 'Main' ? 'on' : ''],
+      [ASGSTATE_AR[r.State] || r.State, r.State === 'Ended' ? 'off' : (r.State === 'Current' ? 'on' : '')]];
+  }
   function statusChip(st) { return [[OFFSTATUS_AR[st] || st, st === 'Active' ? 'on' : (st === 'Closed' || st === 'Cancelled' ? 'off' : '')]]; }
   /** Status buttons for offerings and group offerings: forward only; Cancelled only with no sessions (checked by the server). */
   function statusActions(op, key, id, st, name) {
@@ -574,15 +620,100 @@
       chips: function (r) { return statusChip(r.Status); },
       editable: function () { return false; },
       actions: function (r) { return statusActions('cgos.setStatus', 'cgoId', r.CGOID, r.Status, r.CourseCode + ' · مجموعة ' + r.GroupNumber); }
+    },
+    staff: {
+      title: 'أعضاء هيئة التدريس', section: 'teaching', list: 'staff.list', id: 'StaffID', idKey: 'staffId',
+      create: 'staff.create', update: 'staff.update', search: true,
+      hint: 'البريد هو حساب Gmail الذي يدخل به العضو. عند الإضافة يمكن إنشاء حساب دخول له بدور أستاذ (أستاذ، أستاذ مساعد، مدرس) أو معيد (مدرس مساعد، معيد).',
+      fields: [
+        { k: 'nameAr', col: 'NameAr', label: 'الاسم الكامل بالعربي', type: 'text', req: true },
+        { k: 'email', col: 'Email', label: 'البريد (Gmail)', type: 'email', ltr: true, ph: 'name@gmail.com', req: true },
+        { k: 'academicTitle', col: 'AcademicTitle', label: 'اللقب العلمي', type: 'select', req: true,
+          options: function () { return opts(['Professor', 'AssociateProfessor', 'Lecturer', 'AssistantLecturer', 'TeachingAssistant'], TITLE_AR); } },
+        { k: 'nameEn', col: 'NameEn', label: 'الاسم بالإنجليزي (اختياري)', type: 'text', ltr: true, clearKey: 'clearNameEn' },
+        { k: 'phone', col: 'Phone', label: 'الهاتف (اختياري)', type: 'text', ltr: true, clearKey: 'clearPhone' },
+        { k: 'department', col: 'Department', label: 'القسم (اختياري)', type: 'text', clearKey: 'clearDepartment' },
+        { k: 'createAccount', label: 'إنشاء حساب دخول بهذا البريد', type: 'check', createOnly: true, def: function () { return true; } }
+      ],
+      head: function (r) { return r.NameAr; },
+      body: function (r) {
+        return '<span class="muted">' + esc(TITLE_AR[r.AcademicTitle] || r.AcademicTitle) + (r.Department ? ' · ' + esc(r.Department) : '') +
+          '<br><span class="email">' + esc(r.Email) + '</span>' +
+          '<br>حساب الدخول: ' + (r.AccountUserID ? (r.AccountActive ? 'موجود' : 'موجود وغير مفعّل') : 'لا يوجد') + ' · التكليفات القائمة: ' + r.CurrentAssignments + '</span>';
+      },
+      chips: function (r) { return [[STAFFSTATUS_AR[r.Status] || r.Status, r.Status === 'Active' ? 'on' : 'off']]; },
+      okText: function (res) {
+        var d = res.data || {};
+        return d.role ? 'تم الحفظ، وأصبح له حساب دخول بدور «' + roleText(d.role) + '».' : 'تم الحفظ.';
+      },
+      actions: function (r) {
+        var out = [];
+        if (!r.AccountUserID) out.push({ label: 'إنشاء حساب دخول', op: 'staff.createAccount', input: { staffId: r.StaffID },
+          okFn: function (res) { return 'أصبح للعضو حساب دخول بدور «' + roleText(res.data.role) + '».'; } });
+        ['Active', 'OnLeave', 'Inactive'].forEach(function (st) {
+          if (st === r.Status) return;
+          out.push({ label: st === 'Active' ? 'يعمل' : (st === 'OnLeave' ? 'إجازة' : 'إيقاف'), op: 'staff.setStatus', input: { staffId: r.StaffID, status: st },
+            ok: 'تم تغيير الحالة إلى «' + STAFFSTATUS_AR[st] + '».', danger: st !== 'Active',
+            confirm: st === 'Active' ? null : 'تغيير حالة «' + r.NameAr + '» إلى «' + STAFFSTATUS_AR[st] + '»؟ لا تنتهي تكليفاته تلقائياً، وستظهر لك قائمة بما يحتاج بديلاً.' });
+        });
+        return out;
+      }
+    },
+    assignments: {
+      title: 'التكليفات', section: 'teaching', list: 'assignments.list', id: 'AssignmentID',
+      create: 'assignments.createMany', needs: ['semesters', 'years', 'staff', 'offerings', 'groups'], search: true,
+      listInput: function () { return activeSemId() ? { semesterId: activeSemId() } : {}; },
+      hint: 'من يدرّس ماذا لكل مجموعة في الفصل الجاري. اختر العضو والمقرر والنوع، ثم المجموعات (بدون اختيار = كل مجموعات المقرر).',
+      fields: [
+        { k: 'staffId', col: 'StaffID', label: 'عضو هيئة التدريس', type: 'select', req: true,
+          options: function () { return lookup.staff.filter(function (s) { return s.Status === 'Active'; }).map(function (s) { return { v: s.StaffID, t: staffLabel(s) }; }); } },
+        { k: 'offeringId', col: 'OfferingID', label: 'مقرر الفصل', type: 'select', req: true,
+          options: function () { return lookup.offerings.filter(function (o) { return o.Status === 'Planned' || o.Status === 'Active'; }).map(function (o) { return { v: o.OfferingID, t: o.CourseCode + ' · ' + o.CourseNameAr + ' (' + o.LevelNameAr + ')' }; }); } },
+        { k: 'sessionType', col: 'SessionType', label: 'النوع', type: 'select', req: true, options: function () { return opts(['Lecture', 'Section'], ONE_TYPE_AR); } },
+        { k: 'groupIds', label: 'المجموعات (بدون اختيار = كل المجموعات)', type: 'checks', dependsOn: 'offeringId', options: function (row, dep) { return groupsOfOffering(dep); } },
+        { k: 'assignmentRole', col: 'AssignmentRole', label: 'الصفة', type: 'select', req: true, def: function () { return 'Main'; }, options: function () { return opts(['Main', 'Substitute'], ASGROLE_AR); } },
+        { k: 'validFrom', col: 'ValidFrom', label: 'من تاريخ (اتركه فارغاً = بداية الفصل)', type: 'date' },
+        { k: 'validTo', col: 'ValidTo', label: 'إلى تاريخ (اختياري)', type: 'date' },
+        { k: 'notes', col: 'Notes', label: 'ملاحظات (اختياري)', type: 'text' }
+      ],
+      head: function (r) { return r.StaffNameAr + ' · ' + r.CourseCode; },
+      body: function (r) { return '<span class="muted">' + esc(r.CourseNameAr) + '</span><br>' + asgCard(r); },
+      chips: asgChips,
+      editable: function () { return false; },
+      okText: function (res) { return 'تم إنشاء ' + ((res.data && res.data.created) || []).length + ' تكليف.'; },
+      actions: function (r) {
+        if (r.State === 'Ended') return [];
+        return [{ label: 'إنهاء التكليف', danger: true, form: { title: 'إنهاء تكليف: ' + r.StaffNameAr + ' · ' + r.CourseCode + ' · مجموعة ' + r.GroupNumber,
+          op: 'assignments.end', input: { assignmentId: r.AssignmentID },
+          fields: [
+            { k: 'validTo', label: 'آخر يوم في التكليف', type: 'date', req: true, def: todayStr },
+            { k: 'notes', label: 'السبب أو ملاحظة (اختياري)', type: 'text' }
+          ], okText: function () { return 'تم إنهاء التكليف. يبقى في السجل.'; } } }];
+      }
+    },
+    myassignments: {
+      title: 'تكليفاتي', section: 'home', list: 'assignments.list', id: 'AssignmentID', search: true,
+      hint: 'المقررات والمجموعات المكلّف بها. تظهر محاضراتك وسكاشنك هنا بعد إضافة الجدول في الخطوة التالية.',
+      fields: [],
+      head: function (r) { return r.CourseCode + ' · ' + r.CourseNameAr; },
+      body: asgCard,
+      chips: asgChips,
+      editable: function () { return false; }
     }
   };
 
   var E = { name: null, rows: [], canEdit: false, editing: null, mode: null };
-  var AC_ORDER = ['years', 'semesters', 'levels', 'policies', 'groups', 'courses', 'offerings', 'cgos'];
+  var SECTIONS = {
+    academic: { title: 'الهيكل الأكاديمي', back: '→ الرجوع للهيكل الأكاديمي', list: ['years', 'semesters', 'levels', 'policies', 'groups', 'courses', 'offerings', 'cgos'] },
+    teaching: { title: 'هيئة التدريس والتكليفات', back: '→ الرجوع لهيئة التدريس', list: ['staff', 'assignments'] }
+  };
+  var currentSection = 'academic';
 
-  function openAcademic() {
+  function openSection(key) {
+    currentSection = key;
+    el('acTitle').textContent = SECTIONS[key].title;
     var m = el('acMenu'); m.innerHTML = '';
-    AC_ORDER.forEach(function (k) {
+    SECTIONS[key].list.forEach(function (k) {
       var b = document.createElement('button');
       b.innerHTML = '<b>' + esc(ENT[k].title) + '</b>';
       b.onclick = function () { message(); openEntity(k); };
@@ -590,12 +721,16 @@
     });
     show('vAcademic');
   }
+  function openAcademic() { openSection('academic'); }
 
   function openEntity(name) {
     E.name = name; E.editing = null; E.mode = null;
     var ent = ENT[name];
     el('eTitle').textContent = ent.title;
     el('eHint').textContent = ent.hint || '';
+    var sec = ent.section || 'academic';
+    el('eBack').textContent = sec === 'home' ? '→ الرجوع للقائمة' : SECTIONS[sec].back;
+    el('eBack').onclick = function () { message(); if (sec === 'home') loadHome(); else openSection(sec); };
     el('eForm').hidden = true;
     el('eAdd').hidden = true; el('eAdd2').hidden = true;
     el('eFilter').hidden = !ent.search; el('eSearch').value = '';
@@ -642,6 +777,7 @@
         (ent.actions ? ent.actions(r) : []).forEach(function (a) {
           var b = document.createElement('button'); b.textContent = a.label; if (a.danger) b.className = 'danger';
           b.onclick = function () {
+            if (a.form) { message(); openForm(r, 'action', a.form); return; }
             var go = function () {
               busyButton(b, call(a.op, a.input)).then(function (res) { afterEntity(res, res.success && a.okFn ? a.okFn(res) : a.ok); });
             };
@@ -657,20 +793,31 @@
   }
 
   /** Fields of the form being shown: the entity's own, or its second add form (add2). */
-  function formFields() { return E.mode === 'add2' ? ENT[E.name].add2.fields : ENT[E.name].fields; }
+  function formFields() { return E.mode === 'add2' ? ENT[E.name].add2.fields : (E.mode === 'action' ? E.action.fields : ENT[E.name].fields); }
   function lockedField(fd, row) { return !!row && (fd.lockOnEdit || (fd.ownerOnlyEdit && !isOwner())); }
 
-  function openForm(row, mode) {
+  function checksHtml(fd, row) {
+    var dep = fd.dependsOn ? (el('f_' + fd.dependsOn) || {}).value : null;
+    var list = fd.options(row, dep);
+    if (!list.length) return '<p class="muted">' + (fd.dependsOn ? 'اختر المقرر أولاً.' : 'لا توجد خيارات.') + '</p>';
+    return list.map(function (o) { return '<label class="check"><input type="checkbox" value="' + esc(o.v) + '"> ' + esc(o.t) + '</label>'; }).join('');
+  }
+
+  function openForm(row, mode, action) {
     var ent = ENT[E.name];
-    E.editing = row || null; E.mode = mode || null;
-    el('eFormTitle').textContent = mode === 'add2' ? ent.add2.title : (row ? 'تعديل: ' + ent.head(row) : 'إضافة');
+    E.mode = mode || null; E.action = action || null;
+    E.editing = mode === 'action' ? null : (row || null); E.actionRow = mode === 'action' ? row : null;
+    el('eFormTitle').textContent = mode === 'add2' ? ent.add2.title : (mode === 'action' ? action.title : (row ? 'تعديل: ' + ent.head(row) : 'إضافة'));
+    if (mode === 'action') row = null;
     var f = el('eFields'); f.innerHTML = '';
     formFields().forEach(function (fd) {
       if (row && fd.createOnly) return;
       if (!row && fd.updateOnly) return;
       var v = row ? row[fd.col] : (fd.def ? fd.def() : '');
       var id = 'f_' + fd.k, html, lock = lockedField(fd, row);
-      if (fd.type === 'check') {
+      if (fd.type === 'checks') {
+        html = '<label>' + esc(fd.label) + '</label><div class="checks" id="' + id + '"></div>';
+      } else if (fd.type === 'check') {
         html = '<label class="check"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + '> ' + esc(fd.label) + '</label>';
       } else {
         html = '<label for="' + id + '">' + esc(fd.label) + (lock && fd.ownerOnlyEdit ? ' <span class="muted">(يعدّله مالك النظام فقط)</span>' : '') + '</label>';
@@ -686,6 +833,12 @@
       html += '<div class="err" id="' + id + '_err"></div>';
       var d = document.createElement('div'); d.innerHTML = html; f.appendChild(d);
     });
+    formFields().forEach(function (fd) {
+      if (fd.type !== 'checks' || !el('f_' + fd.k)) return;
+      var fill = function () { el('f_' + fd.k).innerHTML = checksHtml(fd, row); };
+      fill();
+      if (fd.dependsOn && el('f_' + fd.dependsOn)) el('f_' + fd.dependsOn).addEventListener('change', fill);
+    });
     el('eForm').hidden = false;
     el('eForm').scrollIntoView({ behavior: 'smooth' });
   }
@@ -694,6 +847,10 @@
     var e = el('f_' + fd.k);
     if (!e) return undefined;
     if (fd.type === 'check') return e.checked;
+    if (fd.type === 'checks') {
+      var picked = Array.prototype.filter.call(e.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+      return picked.length ? picked : undefined;
+    }
     var v = e.value.trim();
     if (v === '') return undefined;
     if (fd.type === 'number') { var n = Number(v.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); })); return isNaN(n) ? v : n; }
@@ -701,7 +858,7 @@
   }
 
   function saveForm() {
-    var ent = ENT[E.name], row = E.editing, input = {}, missing = false, add2 = E.mode === 'add2';
+    var ent = ENT[E.name], row = E.editing, input = {}, missing = false, add2 = E.mode === 'add2', act = E.mode === 'action' ? E.action : null;
     formFields().forEach(function (fd) {
       if (row && fd.createOnly) return;
       if (!row && fd.updateOnly) return;
@@ -718,20 +875,21 @@
       input[fd.k] = v;
     });
     if (missing) return;
+    if (act) Object.keys(act.input).forEach(function (k) { input[k] = act.input[k]; });
     if (row && !ent.setStyle) {
       if (!Object.keys(input).length) { message('', 'لم يتغير شيء.'); el('eForm').hidden = true; return; }
       input[ent.idKey] = row[ent.id];
     }
-    var op = add2 ? ent.add2.op : (row && !ent.setStyle ? ent.update : ent.create);
+    var op = act ? act.op : (add2 ? ent.add2.op : (row && !ent.setStyle ? ent.update : ent.create));
     busyButton(el('eSave'), call(op, input)).then(function (res) {
       (res.fieldErrors || []).forEach(function (fe) {
         var k = String(fe.field).replace(/^input\./, ''), box = el('f_' + k + '_err');
-        if (box) box.textContent = FIELD_AR[fe.code] || fe.message || fe.code;
+        if (box) box.textContent = (FIELD_AR[fe.code] || fe.code) + (fe.message && FIELD_AR[fe.code] ? ' ' + fe.message : '');
       });
       if (!res.success) { message('bad', failText(res)); return; }
       el('eForm').hidden = true;
       if (res.data && res.data.changed === false) { message('', 'لم يتغير شيء.'); return; }
-      var okText = add2 ? ent.add2.okText(res) : (ent.okText ? ent.okText(res) : 'تم الحفظ.');
+      var okText = act ? act.okText(res) : (add2 ? ent.add2.okText(res) : (ent.okText ? ent.okText(res) : 'تم الحفظ.'));
       afterEntity(res, okText);
     });
   }
@@ -768,7 +926,7 @@
       b.onclick = function () {
         message();
         var go = b.getAttribute('data-go');
-        if (go === 'home') loadHome(); else if (go === 'accounts') openAccounts(); else if (go === 'academic') openAcademic();
+        if (go === 'home') loadHome(); else if (go === 'accounts') openAccounts(); else if (go === 'academic') openSection('academic');
       };
     });
     ROLES.forEach(function (r) {
