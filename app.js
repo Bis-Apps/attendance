@@ -1,6 +1,6 @@
 /*
  * Attendance System - pages: app.js
- * Phase 3, Stage D, step 5 (groups and courses). Version 0.7.0
+ * Phase 3, Stage D, step 5 (groups and courses). Version 0.7.0 (2 Dec 2026: automatic course/group links)
  *
  * Sign-in (as proven in step 1c), the menu built from the user's roles, the
  * accounts screens (Owner and Admin) and the academic structure screens (step 4:
@@ -108,6 +108,12 @@
     if (res && res.rule && RULE_AR[res.rule]) t += '<br>' + esc(RULE_AR[res.rule]);
     return t;
   }
+  /** "and it was added to N groups/courses" after a save that linked term courses and groups by itself. */
+  function linksText(res) {
+    var n = res && res.data && res.data.cgosCreated ? res.data.cgosCreated.length : 0;
+    return n ? ' وتم الربط تلقائياً: ' + n + ' (مقرر × مجموعة).' : '';
+  }
+
   function warningsText(res) {
     return (res && res.warnings || []).map(function (w) { return esc(w.message || w); }).join('<br>');
   }
@@ -469,7 +475,7 @@
     groups: {
       title: 'المجموعات', list: 'groups.list', id: 'GroupID', idKey: 'groupId',
       create: 'groups.create', update: 'groups.update', needs: ['years', 'levels'], search: true,
-      hint: 'كل مجموعة تتبع عاماً دراسياً ومستوى، ولها رقم لا يتكرر في نفس المستوى والعام.',
+      hint: 'كل مجموعة تتبع عاماً دراسياً ومستوى، ولها رقم لا يتكرر في نفس المستوى والعام. المجموعة الجديدة تُضاف تلقائياً لكل مقررات مستواها في الفصل.',
       fields: [
         { k: 'academicYearId', col: 'AcademicYearID', label: 'العام الدراسي', type: 'select', req: true, def: currentYearId,
           options: function () { return lookup.years.map(function (y) { return { v: y.AcademicYearID, t: y.YearLabel }; }); } },
@@ -490,9 +496,10 @@
         ],
         okText: function (res) {
           var d = res.data || {};
-          return 'تمت إضافة ' + (d.created || []).length + ' مجموعة.' + ((d.skippedNumbers || []).length ? ' الأرقام الموجودة من قبل لم تتكرر: ' + d.skippedNumbers.join('، ') + '.' : '');
+          return 'تمت إضافة ' + (d.created || []).length + ' مجموعة.' + ((d.skippedNumbers || []).length ? ' الأرقام الموجودة من قبل لم تتكرر: ' + d.skippedNumbers.join('، ') + '.' : '') + linksText(res);
         }
       },
+      okText: function (res) { return 'تم الحفظ.' + linksText(res); },
       head: function (r) { return groupLabel(r); },
       body: function (r) { return '<span class="muted">' + esc(r.YearLabel) + ' · عدد المقررات: ' + r.Offerings + '</span>'; },
       chips: function (r) { return [[r.IsActive ? 'مفعّلة' : 'غير مفعّلة', r.IsActive ? 'on' : 'off']]; }
@@ -525,7 +532,8 @@
       title: 'مقررات الفصل', list: 'offerings.list', id: 'OfferingID', idKey: 'offeringId',
       create: 'offerings.create', update: 'offerings.update', needs: ['semesters', 'courses', 'levels'], search: true,
       listInput: function () { return activeSemId() ? { semesterId: activeSemId() } : {}; },
-      hint: 'مقرر في فصل لمستوى. بعد إضافته اضغط «إضافة لكل مجموعات المستوى». تُعرض مقررات الفصل الجاري.',
+      hint: 'مقرر في فصل لمستوى، ويُضاف تلقائياً لكل مجموعات مستواه المفعّلة. تُعرض مقررات الفصل الجاري.',
+      okText: function (res) { return 'تم الحفظ.' + linksText(res); },
       fields: [
         { k: 'semesterId', col: 'SemesterID', label: 'الفصل', type: 'select', req: true, createOnly: true, def: activeSemId,
           options: function () { return lookup.semesters.filter(function (s) { return s.Status !== 'Closed'; }).map(function (s) { return { v: s.SemesterID, t: semLabel(s) }; }); } },
@@ -544,7 +552,7 @@
       editable: function (r) { return r.Status === 'Planned' || r.Status === 'Active'; },
       actions: function (r) {
         var out = [];
-        if ((r.Status === 'Planned' || r.Status === 'Active') && r.GroupsLinked < r.GroupsInLevel) {
+        if ((r.Status === 'Planned' || r.Status === 'Active') && r.GroupsMissing > 0) {   // repair only: links are made automatically
           out.push({ label: 'إضافة لكل مجموعات المستوى', op: 'cgos.createForAllGroups', input: { offeringId: r.OfferingID },
             okFn: function (res) { return 'تمت إضافة المقرر إلى ' + (res.data.created || []).length + ' مجموعة.'; } });
         }
@@ -554,7 +562,7 @@
     cgos: {
       title: 'مقررات المجموعات', list: 'cgos.list', id: 'CGOID', create: 'cgos.create', needs: ['semesters', 'offerings', 'groups'], search: true,
       listInput: function () { return activeSemId() ? { semesterId: activeSemId() } : {}; },
-      hint: 'كل مقرر لكل مجموعة في الفصل الجاري. للإضافة السريعة استخدم «إضافة لكل مجموعات المستوى» في «مقررات الفصل».',
+      hint: 'كل مقرر لكل مجموعة في الفصل الجاري. تُضاف تلقائياً عند إضافة مقرر للفصل أو مجموعة جديدة، وهذه الشاشة للإضافة اليدوية عند الحاجة.',
       fields: [
         { k: 'offeringId', col: 'OfferingID', label: 'مقرر الفصل', type: 'select', req: true,
           options: function () { return lookup.offerings.filter(function (o) { return o.Status === 'Planned' || o.Status === 'Active'; }).map(function (o) { return { v: o.OfferingID, t: o.CourseCode + ' · ' + o.CourseNameAr + ' (' + o.LevelNameAr + ')' }; }); } },
