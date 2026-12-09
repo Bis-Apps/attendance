@@ -1,13 +1,15 @@
 /*
  * Attendance System - pages: app.js
- * Phase 3, Stage D, step 6 (staff and teaching assignments). Version 0.8.0
+ * Phase 3, Stage D, step 7 (classes from the weekly timetable). Version 0.9.0
  *
  * Sign-in (as proven in step 1c), the menu built from the user's roles, the
  * accounts screens (Owner and Admin) and the academic structure screens (step 4:
  * years, terms, levels, absence policies; step 5: groups, courses, term offerings and
  * group offerings; Supervisors see them read-only) and the staff screens (step 6: staff,
  * sign-in accounts for staff, teaching assignments; Professors and TAs see their own
- * assignments). The page only shows and asks: every rule and
+ * assignments) and the classes (step 7: lectures and sections of each week, delay,
+ * cancel, make-up, staff on each class; Professors and TAs see their own classes in
+ * "حصصي"). The page only shows and asks: every rule and
  * permission is checked again by the backend (Stage B 3, "hiding is not security").
  * The session token is kept in page memory only (Stage B 2): closing or reloading
  * the page signs out.
@@ -51,7 +53,21 @@
     NOT_LINKED: 'مجموعات غير مرتبطة بهذا المقرر.',
     NO_GROUPS: 'لا توجد مجموعات مفتوحة لهذا المقرر.',
     HAS_LECTURES: 'له تكليفات محاضرات قائمة، فلا يتغير لقبه إلى لقب لا يُسمح له بالمحاضرات.',
-    INVALID_LIST: 'قائمة غير صحيحة.'
+    INVALID_LIST: 'قائمة غير صحيحة.',
+    INVALID_TIME: 'اكتب الوقت بالشكل 09:30.',
+    INVALID_FORMAT: 'قيمة غير صحيحة.',
+    WEEK_OUTSIDE_TERM: 'رقم الأسبوع خارج أسابيع الدراسة في هذا الفصل.',
+    WEEK_TAKEN: 'لهذه المجموعة محاضرة أو سكشن من هذا المقرر في هذا الأسبوع بالفعل.',
+    NOT_SCHEDULED: 'متاح فقط قبل بدء الحصة (وهي مجدولة).',
+    NOT_CANCELLABLE: 'لا تُلغى حصة منتهية أو ملغاة.',
+    NOT_CANCELLED: 'الحصة التعويضية لحصة ملغاة فقط.',
+    HAS_MAKEUP: 'لهذه الحصة حصة تعويضية بالفعل.',
+    NOT_OPEN_FOR_STAFF: 'لا يُضاف أعضاء لحصة منتهية أو ملغاة.',
+    ASSIGNMENT_MISMATCH: 'هذا التكليف ليس لهذا المقرر والمجموعة والنوع في تاريخ الحصة.',
+    ALREADY_ON_SESSION: 'هذا العضو مُسند لهذه الحصة بالفعل.',
+    SESSION_FULL: 'اكتمل العدد: المحاضرة لعضو واحد، والسكشن لعضوين على الأكثر.',
+    STAFF_NOT_VALID: 'تكليف هذا العضو لا يشمل التاريخ الجديد:',
+    NO_ACTIVE_TERM: 'لا يوجد فصل جارٍ.'
   };
   var RULE_AR = {
     U24: 'لكل بريد إلكتروني حساب واحد فقط.',
@@ -84,7 +100,17 @@
     B04: 'التكليف الجديد لعضو في حالة «يعمل» فقط.',
     'S6-1': 'في الوقت نفسه: محاضر أساسي واحد للمجموعة، وحتى اثنين أساسيين للسكشن. البدلاء بلا حد.',
     'S6-2': 'تاريخا التكليف داخل تواريخ الفصل.',
-    'S6-3': 'لا تكليف جديد لمقرر مغلق أو ملغى.'
+    'S6-3': 'لا تكليف جديد لمقرر مغلق أو ملغى.',
+    B06: 'من يدرّس الحصة يجب أن يكون مكلّفاً بنفس المقرر والمجموعة والنوع في تاريخها، وللمحاضرة عضو واحد وللسكشن عضو أو اثنان.',
+    B07: 'الحصة التعويضية لحصة ملغاة، بنفس المقرر والمجموعة والنوع والأسبوع.',
+    B08: 'الحصة: مجدولة ← جارية ← منتهية، أو تُلغى وهي مجدولة أو جارية. المنتهية والملغاة لا تتغير.',
+    B09: 'يُغيَّر تاريخ الحصة ووقتها قبل بدئها فقط، مع ذكر السبب، ويبقى رقم الأسبوع كما هو.',
+    U16: 'لكل مقرر ومجموعة محاضرة واحدة وسكشن واحد في الأسبوع (الملغاة لا تُحسب).',
+    U17: 'لكل حصة ملغاة حصة تعويضية واحدة.',
+    U18: 'لا يتكرر نفس التكليف في الحصة.',
+    U19: 'لا يتكرر نفس العضو في الحصة.',
+    'S7-1': 'لا حصص جديدة لمقرر مغلق أو ملغى لهذه المجموعة.',
+    'S7-2': 'تغيير الموعد الأسبوعي يشمل الحصص المجدولة فقط، ويُنفَّذ كله أو لا شيء.'
   };
   var PAGE_SIZE = 50;
   var TERM_AR = { First: 'الفصل الأول', Second: 'الفصل الثاني', Summer: 'الفصل الصيفي' };
@@ -96,6 +122,10 @@
   var ASGROLE_AR = { Main: 'أساسي', Substitute: 'بديل' };
   var ONE_TYPE_AR = { Lecture: 'محاضرة', Section: 'سكشن' };
   var ASGSTATE_AR = { Current: 'قائم', Upcoming: 'يبدأ لاحقاً', Ended: 'منتهٍ' };
+  var SESSTATUS_AR = { Scheduled: 'مجدولة', Held: 'جارية', Finalized: 'منتهية', Cancelled: 'ملغاة' };
+  var DAY_AR = { Saturday: 'السبت', Sunday: 'الأحد', Monday: 'الاثنين', Tuesday: 'الثلاثاء', Wednesday: 'الأربعاء', Thursday: 'الخميس', Friday: 'الجمعة' };
+  var WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+  var JS_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   var S = {
     token: null, user: null, roles: [], menus: [], grantable: [],
@@ -241,6 +271,8 @@
     academic: { label: 'الهيكل الأكاديمي', hint: 'الأعوام والفصول والمستويات والسياسات والمجموعات والمقررات', open: function () { openSection('academic'); } },
     teaching: { label: 'هيئة التدريس والتكليفات', hint: 'أعضاء هيئة التدريس وحساباتهم، ومن يدرّس ماذا لكل مجموعة', open: function () { openSection('teaching'); } },
     accounts: { label: 'الحسابات والأدوار', hint: 'إنشاء الحسابات ومنح الأدوار وتفعيلها', open: function () { openAccounts(); } },
+    sessions: { label: 'الجدول والحصص', hint: 'محاضرات وسكاشن كل أسبوع، والتأجيل والإلغاء والتعويض، ومن يدرّس كل حصة', open: function () { openEntity('sessions'); } },
+    myclasses: { label: 'حصصي', hint: 'محاضراتك وسكاشنك في كل أسبوع', open: function () { openEntity('myclasses'); } },
     myteaching: { label: 'تكليفاتي', hint: 'المقررات والمجموعات المكلّف بها', open: function () { openEntity('myassignments'); } }
   };
 
@@ -390,16 +422,20 @@
   function dates(a, b) { return '<span dir="ltr">' + esc(a) + '</span> إلى <span dir="ltr">' + esc(b) + '</span>'; }
   function opts(list, labels) { return list.map(function (v) { return { v: v, t: labels ? labels[v] : v }; }); }
   function isOwner() { return (S.roles || []).indexOf('Owner') >= 0; }
-  var LOOKUP_OP = { years: 'years.list', semesters: 'semesters.list', levels: 'levels.list', courses: 'courses.list', groups: 'groups.list', offerings: 'offerings.list', staff: 'staff.list' };
-  var lookup = { years: [], semesters: [], levels: [], courses: [], groups: [], offerings: [], staff: [] };
+  var LOOKUP_OP = { years: 'years.list', semesters: 'semesters.list', levels: 'levels.list', courses: 'courses.list', groups: 'groups.list', offerings: 'offerings.list', staff: 'staff.list', cgos: 'cgos.list' };
+  var lookup = { years: [], semesters: [], levels: [], courses: [], groups: [], offerings: [], staff: [], cgos: [] };
   function loadLookup(name) {
     var input = { pageSize: 200 };
-    if (name === 'offerings' && activeSemId()) input.semesterId = activeSemId();
+    if ((name === 'offerings' || name === 'cgos') && activeSemId()) input.semesterId = activeSemId();
     return call(LOOKUP_OP[name], input).then(function (res) { if (res.success) lookup[name] = res.data.rows; return res; });
   }
-  /** Loads the lookups one after the other (offerings need the terms first). */
+  /** Loads the terms first (offerings and course groups need the active term), then the other lookups together. */
   function loadNeeds(list) {
-    return (list || []).reduce(function (p, name) { return p.then(function () { return loadLookup(name); }); }, Promise.resolve());
+    list = list || [];
+    var first = list.indexOf('semesters') >= 0 ? loadLookup('semesters') : Promise.resolve();
+    return first.then(function () {
+      return Promise.all(list.filter(function (n) { return n !== 'semesters'; }).map(loadLookup));
+    });
   }
   function semLabel(s) { return (TERM_AR[s.Term] || s.Term) + ' ' + (s.YearLabel || ''); }
   function activeSem() { return lookup.semesters.filter(function (s) { return s.Status === 'Active'; })[0] || null; }
@@ -425,6 +461,54 @@
   function asgChips(r) {
     return [[ONE_TYPE_AR[r.SessionType] || r.SessionType, ''], [ASGROLE_AR[r.AssignmentRole] || r.AssignmentRole, r.AssignmentRole === 'Main' ? 'on' : ''],
       [ASGSTATE_AR[r.State] || r.State, r.State === 'Ended' ? 'off' : (r.State === 'Current' ? 'on' : '')]];
+  }
+  // ---- classes (step 7): weeks and days are counted like the backend (week 1 starts on the term's first day)
+  function addDays(day, n) { var p = day.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); }
+  function dayOf(day) { var p = day.split('-').map(Number); return JS_DAYS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()]; }
+  function dateInWeek(week, dayName) {
+    var start = addDays(E.meta.startDate, 7 * (week - 1));
+    return addDays(start, (JS_DAYS.indexOf(dayName) - JS_DAYS.indexOf(dayOf(start)) + 7) % 7);
+  }
+  function weekOptions() { var out = []; for (var w = 1; w <= (E.meta.teachingWeeks || 0); w++) out.push({ v: String(w), t: 'الأسبوع ' + w + ' (من ' + addDays(E.meta.startDate, 7 * (w - 1)).slice(5).split('-').reverse().join('/') + ')' }); return out; }
+  function defaultWeek() { return String(E.meta.defaultWeek || 1); }
+  /** Today, when the screen opens on this week; otherwise every day of the week shown. */
+  function defaultDay() { var d = dayOf(todayStr()); return E.meta.defaultWeek === E.meta.currentWeek && WEEK_DAYS.indexOf(d) >= 0 ? d : ''; }
+  function sessionListInput() {
+    var f = E.filter, input = {};
+    if (f.week) {
+      input.weekNumber = Number(f.week);
+      if (f.day && E.meta.startDate) { input.from = dateInWeek(Number(f.week), f.day); input.to = input.from; }
+    }
+    if (f.levelId) input.levelId = f.levelId;
+    if (f.groupId) input.groupId = f.groupId;
+    if (f.state === 'unstaffed') input.unstaffed = true;
+    else if (f.state === 'overdue') input.overdue = true;
+    else if (f.state) input.status = f.state;
+    return input;
+  }
+  function sessionHead(r) { return r.CourseCode + ' · ' + r.CourseNameAr; }
+  function sessionBody(r) {
+    var staff = r.Staff.length ? r.Staff.map(function (x) { return esc(x.NameAr) + (x.AssignmentRole === 'Substitute' ? ' (بديل)' : ''); }).join('، ') : 'لم يُسند لأحد بعد';
+    return '<span class="muted">' + esc(r.LevelNameAr) + ' · مجموعة ' + r.GroupNumber + ' · ' + (ONE_TYPE_AR[r.SessionType] || r.SessionType) +
+      '<br>' + esc(DAY_AR[r.Day] || r.Day) + ' <span dir="ltr">' + esc(r.SessionDate) + '</span> · <span dir="ltr">' + esc(r.StartTime) + '–' + esc(r.EndTime) + '</span> · الأسبوع ' + r.WeekNumber +
+      '<br>يدرّسها: ' + staff +
+      (r.CancellationReason ? '<br>سبب الإلغاء: ' + esc(r.CancellationReason) : '') +
+      (r.MakeupSessionID ? '<br>لها حصة تعويضية.' : '') + (r.ReplacesSessionID ? '<br>حصة تعويضية عن حصة ملغاة.' : '') + '</span>';
+  }
+  function sessionChips(r) {
+    var out = [[SESSTATUS_AR[r.Status] || r.Status, r.Status === 'Cancelled' ? 'off' : (r.Status === 'Finalized' ? 'on' : '')]];
+    if (r.Overdue) out.push(['متأخرة لم تبدأ', 'warn']);
+    if (!r.Staff.length && (r.Status === 'Scheduled' || r.Status === 'Held')) out.push(['بدون عضو', 'warn']);
+    return out;
+  }
+  function timeFields(r, withReason) {
+    var f = [
+      { k: 'sessionDate', label: 'التاريخ', type: 'date', req: true, def: function () { return r.SessionDate; } },
+      { k: 'startTime', label: 'من الساعة', type: 'time', req: true, def: function () { return r.StartTime; } },
+      { k: 'endTime', label: 'إلى الساعة', type: 'time', req: true, def: function () { return r.EndTime; } }
+    ];
+    if (withReason) f.push({ k: 'reason', label: 'السبب', type: 'text', req: true });
+    return f;
   }
   function statusChip(st) { return [[OFFSTATUS_AR[st] || st, st === 'Active' ? 'on' : (st === 'Closed' || st === 'Cancelled' ? 'off' : '')]]; }
   /** Status buttons for offerings and group offerings: forward only; Cancelled only with no sessions (checked by the server). */
@@ -693,16 +777,110 @@
     },
     myassignments: {
       title: 'تكليفاتي', section: 'home', list: 'assignments.list', id: 'AssignmentID', search: true,
-      hint: 'المقررات والمجموعات المكلّف بها. تظهر محاضراتك وسكاشنك هنا بعد إضافة الجدول في الخطوة التالية.',
+      hint: 'المقررات والمجموعات المكلّف بها. محاضراتك وسكاشنك نفسها في «حصصي».',
       fields: [],
       head: function (r) { return r.CourseCode + ' · ' + r.CourseNameAr; },
       body: asgCard,
       chips: asgChips,
       editable: function () { return false; }
+    },
+    sessions: {
+      title: 'الجدول والحصص', section: 'home', list: 'sessions.list', id: 'SessionID', create: 'sessions.create', search: true, allPages: true,
+      needs: ['semesters', 'levels', 'groups', 'cgos'],
+      hint: 'محاضرات وسكاشن الفصل الجاري. اختر الأسبوع واليوم. التأجيل والإلغاء والتعويض قبل بدء الحصة، ومن يدرّس كل حصة يأتي من التكليفات.',
+      filters: [
+        { k: 'week', label: 'الأسبوع', options: weekOptions, def: defaultWeek },
+        { k: 'day', label: 'اليوم', all: 'كل الأيام', options: function () { return WEEK_DAYS.map(function (d) { return { v: d, t: DAY_AR[d] }; }); }, def: defaultDay },
+        { k: 'levelId', label: 'المستوى', all: 'كل المستويات', options: function () { return lookup.levels.filter(function (l) { return l.IsActive; }).map(function (l) { return { v: l.LevelID, t: l.NameAr }; }); } },
+        { k: 'groupId', label: 'المجموعة', all: 'كل المجموعات', options: function () {
+          var y = currentYearId();
+          return lookup.groups.filter(function (g) { return g.IsActive && (!y || g.AcademicYearID === y) && (!E.filter.levelId || g.LevelID === E.filter.levelId); })
+            .map(function (g) { return { v: g.GroupID, t: groupLabel(g) }; });
+        } },
+        { k: 'state', label: 'الحالة', all: 'كل الحالات', options: function () {
+          return [{ v: 'Scheduled', t: 'مجدولة' }, { v: 'Cancelled', t: 'ملغاة' }, { v: 'unstaffed', t: 'بدون عضو هيئة تدريس' }, { v: 'overdue', t: 'متأخرة لم تبدأ' }];
+        } }
+      ],
+      listInput: sessionListInput,
+      fields: [
+        { k: 'cgoId', label: 'المقرر والمجموعة', type: 'select', req: true,
+          options: function () {
+            return lookup.cgos.filter(function (c) { return c.Status === 'Planned' || c.Status === 'Active'; })
+              .map(function (c) { return { v: c.CGOID, t: c.CourseCode + ' · ' + c.LevelNameAr + ' · مجموعة ' + c.GroupNumber }; });
+          } },
+        { k: 'sessionType', label: 'النوع', type: 'select', req: true, options: function () { return opts(['Lecture', 'Section'], ONE_TYPE_AR); } },
+        { k: 'weekNumber', label: 'رقم الأسبوع', type: 'number', req: true, def: function () { return E.filter.week || ''; } },
+        { k: 'sessionDate', label: 'التاريخ', type: 'date', req: true },
+        { k: 'startTime', label: 'من الساعة', type: 'time', req: true },
+        { k: 'endTime', label: 'إلى الساعة', type: 'time', req: true }
+      ],
+      okText: function (res) { return res.data && res.data.staffed ? 'تمت إضافة الحصة وإسنادها لعضو هيئة التدريس المكلّف.' : 'تمت إضافة الحصة.'; },
+      add2: {
+        label: 'ربط الحصص بأعضاء هيئة التدريس (من التكليفات)', title: 'ربط الحصص بأعضاء هيئة التدريس', op: 'sessions.staffFromAssignments',
+        fields: [{ k: 'from', label: 'للحصص من تاريخ', type: 'date', req: true, def: todayStr }],
+        okText: function (res) {
+          var d = res.data || {};
+          return 'تم ربط ' + d.linked + ' عضو بـ ' + d.sessions + ' حصة. ' + (d.stillUnstaffed ? 'ما زالت ' + d.stillUnstaffed + ' حصة بدون عضو، لأنه لا يوجد لها تكليف أساسي.' : 'كل الحصص لها عضو.');
+        }
+      },
+      head: sessionHead, body: sessionBody, chips: sessionChips,
+      editable: function () { return false; },
+      actions: function (r) {
+        var out = [], name = r.CourseCode + ' · مجموعة ' + r.GroupNumber + ' · ' + (DAY_AR[r.Day] || r.Day) + ' ' + r.SessionDate;
+        if (r.Status === 'Scheduled') {
+          out.push({ label: 'تأجيل', form: { title: 'تأجيل: ' + name, op: 'sessions.reschedule', input: { sessionId: r.SessionID }, fields: timeFields(r, true),
+            okText: function () { return 'تم تغيير موعد الحصة. رقم الأسبوع كما هو.'; } } });
+          out.push({ label: 'تغيير الموعد الأسبوعي', form: { title: 'تغيير الموعد الأسبوعي: ' + r.CourseCode + ' · مجموعة ' + r.GroupNumber + ' · ' + (ONE_TYPE_AR[r.SessionType] || ''),
+            op: 'sessions.bulkReschedule', input: { cgoId: r.CGOID, sessionType: r.SessionType },
+            fields: [
+              { k: 'fromWeek', label: 'من الأسبوع', type: 'number', req: true, def: function () { return r.WeekNumber; } },
+              { k: 'newDay', label: 'اليوم الجديد', type: 'select', req: true, def: function () { return r.Day; }, options: function () { return WEEK_DAYS.map(function (d) { return { v: d, t: DAY_AR[d] }; }); } },
+              { k: 'newStartTime', label: 'من الساعة', type: 'time', req: true, def: function () { return r.StartTime; } },
+              { k: 'newEndTime', label: 'إلى الساعة', type: 'time', req: true, def: function () { return r.EndTime; } },
+              { k: 'reason', label: 'السبب', type: 'text', req: true }
+            ],
+            okText: function (res) { return 'تم نقل ' + res.data.rescheduled + ' حصة إلى الموعد الجديد.' + (res.data.untouched ? ' لم تتغير ' + res.data.untouched + ' حصة (بدأت أو انتهت أو أُلغيت).' : ''); } } });
+        }
+        if ((r.Status === 'Scheduled' || r.Status === 'Held') && (r.StaffOptions || []).length) {
+          out.push({ label: 'إضافة عضو', form: { title: 'إضافة عضو: ' + name, op: 'sessions.addStaff', input: { sessionId: r.SessionID },
+            fields: [{ k: 'assignmentId', label: 'عضو هيئة التدريس', type: 'select', req: true,
+              options: function () { return r.StaffOptions.map(function (o) { return { v: o.AssignmentID, t: o.NameAr + ' (' + (ASGROLE_AR[o.AssignmentRole] || o.AssignmentRole) + ')' }; }); } }],
+            okText: function () { return 'تمت إضافة العضو للحصة.'; } } });
+        }
+        if (r.Status === 'Scheduled') {
+          r.Staff.forEach(function (x) {
+            out.push({ label: 'إزالة ' + x.NameAr, op: 'sessions.removeStaff', input: { sessionStaffId: x.SessionStaffID }, danger: true,
+              confirm: 'إزالة «' + x.NameAr + '» من هذه الحصة؟', ok: 'تمت إزالة العضو من الحصة.' });
+          });
+        }
+        if (r.Status === 'Scheduled' || r.Status === 'Held') {
+          out.push({ label: 'إلغاء الحصة', danger: true, form: { title: 'إلغاء: ' + name, op: 'sessions.cancel', input: { sessionId: r.SessionID },
+            fields: [{ k: 'reason', label: 'سبب الإلغاء', type: 'text', req: true }],
+            okText: function () { return 'تم إلغاء الحصة. يمكن إضافة حصة تعويضية لها.'; } } });
+        }
+        if (r.Status === 'Cancelled' && !r.MakeupSessionID) {
+          out.push({ label: 'حصة تعويضية', form: { title: 'حصة تعويضية عن: ' + name, op: 'sessions.createMakeup', input: { replacesSessionId: r.SessionID },
+            fields: timeFields({ SessionDate: '', StartTime: r.StartTime, EndTime: r.EndTime }, false),
+            okText: function (res) { return 'تمت إضافة الحصة التعويضية' + (res.data.staffed ? ' وإسنادها لعضو هيئة التدريس.' : '.'); } } });
+        }
+        return out;
+      }
+    },
+    myclasses: {
+      title: 'حصصي', section: 'home', list: 'sessions.list', id: 'SessionID', search: true, allPages: true,
+      hint: 'محاضراتك وسكاشنك. بدء الحصة وتسجيل الغياب يأتيان في الخطوة التالية.',
+      filters: [
+        { k: 'week', label: 'الأسبوع', options: weekOptions, def: defaultWeek },
+        { k: 'day', label: 'اليوم', all: 'كل الأيام', options: function () { return WEEK_DAYS.map(function (d) { return { v: d, t: DAY_AR[d] }; }); } }
+      ],
+      listInput: sessionListInput,
+      fields: [],
+      head: sessionHead, body: sessionBody, chips: sessionChips,
+      editable: function () { return false; }
     }
   };
 
-  var E = { name: null, rows: [], canEdit: false, editing: null, mode: null };
+  var E = { name: null, rows: [], canEdit: false, editing: null, mode: null, filter: {}, meta: {} };
   var SECTIONS = {
     academic: { title: 'الهيكل الأكاديمي', back: '→ الرجوع للهيكل الأكاديمي', list: ['years', 'semesters', 'levels', 'policies', 'groups', 'courses', 'offerings', 'cgos'] },
     teaching: { title: 'هيئة التدريس والتكليفات', back: '→ الرجوع لهيئة التدريس', list: ['staff', 'assignments'] }
@@ -724,7 +902,7 @@
   function openAcademic() { openSection('academic'); }
 
   function openEntity(name) {
-    E.name = name; E.editing = null; E.mode = null;
+    E.name = name; E.editing = null; E.mode = null; E.seq = (E.seq || 0) + 1;
     var ent = ENT[name];
     el('eTitle').textContent = ent.title;
     el('eHint').textContent = ent.hint || '';
@@ -734,15 +912,51 @@
     el('eForm').hidden = true;
     el('eAdd').hidden = true; el('eAdd2').hidden = true;
     el('eFilter').hidden = !ent.search; el('eSearch').value = '';
+    el('eFilters').hidden = true; el('eFilters').innerHTML = '';
     el('eList').innerHTML = '';
+    E.filter = {}; E.meta = {};
     show('vEntity');
-    loadNeeds(ent.needs).then(function () { return loadEntity(); });
+    loadNeeds(ent.needs).then(function () { return ent.filters ? loadMeta(ent) : null; }).then(function () { return loadEntity(); });
+  }
+
+  /** Lists with filters (classes): the term's weeks come with the list itself, then the filters are drawn. */
+  function loadMeta(ent) {
+    return call(ent.list, { pageSize: 1 }).then(function (res) {
+      if (!res.success || ENT[E.name] !== ent) return;
+      E.meta = { startDate: res.data.startDate, teachingWeeks: res.data.teachingWeeks || 0, currentWeek: res.data.currentWeek || 1, defaultWeek: res.data.defaultWeek || 1 };
+      ent.filters.forEach(function (fl) { E.filter[fl.k] = fl.def ? fl.def() : ''; });
+      renderFilters(ent);
+    });
+  }
+  function renderFilters(ent) {
+    var box = el('eFilters'); box.innerHTML = '';
+    ent.filters.forEach(function (fl) {
+      var d = document.createElement('div');
+      var html = '<label for="flt_' + fl.k + '">' + esc(fl.label) + '</label><select id="flt_' + fl.k + '">' + (fl.all ? '<option value="">' + esc(fl.all) + '</option>' : '');
+      html += fl.options().map(function (o) { return '<option value="' + esc(o.v) + '"' + (String(E.filter[fl.k]) === String(o.v) ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('') + '</select>';
+      d.innerHTML = html; box.appendChild(d);
+      d.querySelector('select').onchange = function (ev) {
+        E.filter[fl.k] = ev.target.value;
+        if (fl.k === 'levelId') { E.filter.groupId = ''; renderFilters(ent); }
+        message(); loadEntity();
+      };
+    });
+    box.hidden = false;
   }
 
   function loadEntity() {
-    var ent = ENT[E.name];
+    var ent = ENT[E.name], seq = E.seq = (E.seq || 0) + 1, name = E.name;   // a late answer for another screen or filter is ignored
     var input = Object.assign({ pageSize: 200 }, ent.listInput ? ent.listInput() : {});
-    return call(ent.list, input).then(function (res) {
+    var more = function (res, page) {           // lists marked allPages read every page (a week of classes can pass 200)
+      if (!res.success || !ent.allPages || res.data.rows.length >= res.data.total || page >= 10) return res;
+      return call(ent.list, Object.assign({}, input, { page: page + 1 })).then(function (r2) {
+        if (!r2.success) return r2;
+        r2.data.rows = res.data.rows.concat(r2.data.rows);
+        return more(r2, page + 1);
+      });
+    };
+    return call(ent.list, input).then(function (res) { return more(res, 1); }).then(function (res) {
+      if (seq !== E.seq || name !== E.name) return;
       if (!res.success) { message('bad', failText(res)); return; }
       E.rows = res.data.rows; E.canEdit = res.data.canEdit === true; E.total = res.data.total;
       el('eAdd').hidden = !E.canEdit;
