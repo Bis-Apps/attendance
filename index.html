@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#1e3a8a">
   <title>نظام الحضور</title>
-  <!-- Attendance System pages, Phase 3 Stage D step 8, version 1.0.0 -->
+  <!-- Attendance System pages, Phase 3 Stage D step 9, version 1.1.0 -->
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; font-size: 16px; color: #0f172a; background: #f1f5f9; line-height: 1.5; }
@@ -59,6 +59,21 @@
     details { margin-top: 24px; }
     pre { direction: ltr; text-align: left; background: #e2e8f0; padding: 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
     .count { margin: 6px 0 0; }
+    /* step 9: the marking list (phone first: one big row per student, tap = absent) */
+    .stu { display: flex; align-items: center; gap: 10px; width: 100%; text-align: right; background: #fff; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin: 6px 0; min-height: 56px; }
+    .stu .nm { flex: 1; }
+    .stu .nm small { display: block; color: #64748b; font-size: 13px; direction: ltr; text-align: right; }
+    .stu .st { flex: 0 0 auto; font-size: 14px; padding: 4px 10px; border-radius: 999px; background: #dcfce7; color: #166534; }
+    .stu.absent { background: #fef2f2; border-color: #fca5a5; }
+    .stu.absent .st { background: #b91c1c; color: #fff; }
+    .stu.new { border-style: dashed; }
+    .stu:disabled { opacity: 1; cursor: default; }
+    .tally { display: flex; gap: 8px; }
+    .tally div { flex: 1; text-align: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px; }
+    .tally b { display: block; font-size: 22px; }
+    .bar { position: sticky; bottom: 0; background: #f1f5f9; padding: 8px 0 10px; display: flex; gap: 8px; z-index: 4; }
+    .bar button { flex: 1; }
+    #confirmReason { margin: 0 0 12px; }
     [hidden] { display: none !important; }
   </style>
   <script src="config.js"></script>
@@ -198,17 +213,35 @@
       <button class="link" id="eBack">→ الرجوع للهيكل الأكاديمي</button>
     </section>
 
+    <!-- Taking attendance (step 9): one class, its students; tap a name to mark it absent -->
+    <section id="vMark" hidden>
+      <div class="card" id="mHead"></div>
+      <div class="card warn" id="mNote" hidden></div>
+      <div class="tally" id="mTally"></div>
+      <div class="row" style="margin-top:8px" id="mTools">
+        <input id="mSearch" type="search" placeholder="بحث بالاسم أو الرقم الجامعي…" autocomplete="off">
+      </div>
+      <p class="muted" id="mHint"></p>
+      <div id="mList"></div>
+      <div class="bar" id="mBar">
+        <button id="mSave">حفظ الغياب</button>
+        <button id="mFinalize" class="danger">إنهاء الحصة</button>
+      </div>
+      <button class="link" id="mBack">→ الرجوع للحصص</button>
+    </section>
+
     <details>
       <summary class="muted">تفاصيل تقنية (للدعم)</summary>
       <pre id="log"></pre>
     </details>
-    <p class="muted" dir="ltr" style="text-align:center">Attendance pages 1.0.0</p>
+    <p class="muted" dir="ltr" style="text-align:center">Attendance pages 1.1.0</p>
   </main>
 
   <!-- Confirmation sheet (no browser pop-ups) -->
   <div id="overlay">
     <div class="card">
       <p id="confirmText"></p>
+      <input id="confirmReason" hidden maxlength="500" placeholder="السبب (مطلوب)" autocomplete="off">
       <div class="row">
         <button id="confirmYes" class="danger">تأكيد</button>
         <button id="confirmNo" class="secondary">إلغاء</button>
