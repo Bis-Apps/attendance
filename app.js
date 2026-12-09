@@ -85,6 +85,11 @@
     HOLIDAY: 'هذا اليوم إجازة:'
   };
   var RULE_AR = {
+    'C-2': 'لا تبدأ الحصة قبل يومها.',
+    B10: 'فات موعد هذه الحصة ولم تبدأ: يؤجلها المسؤول إلى اليوم ثم تبدأ، أو يلغيها.',
+    B13: 'لا يتغير الغياب بعد إنهاء الحصة إلا من مالك النظام، مع ذكر السبب.',
+    B11: 'الطالب غير مسجل في هذا المقرر لهذه المجموعة في تاريخ الحصة.',
+    B18: 'تم البت في هذه المراجعة من قبل.',
     U24: 'لكل بريد إلكتروني حساب واحد فقط.',
     U25: 'لكل عضو هيئة تدريس حساب واحد فقط.',
     U27: 'هذا الدور ممنوح لهذا الحساب بالفعل.',
@@ -137,6 +142,15 @@
     'C-6': 'يُنهى التسجيل القائم فقط، مع ذكر السبب.',
     'S8-1': 'إضافة إجازة تلغي حصص ذلك اليوم المجدولة.',
     'S8-2': 'لا حصة ولا تعويض ولا تأجيل في يوم إجازة.',
+    NOT_YET: 'لا تبدأ الحصة قبل موعدها (يومها).',
+    OVERDUE: 'فات موعد هذه الحصة ولم تبدأ. يؤجلها المسؤول إلى اليوم ثم تبدأ، أو يلغيها.',
+    NO_STAFF: 'لا يوجد عضو هيئة تدريس مسند لهذه الحصة.',
+    NOT_HELD: 'الحصة ليست جارية الآن.',
+    NOT_SCHEDULED: 'الحصة ليست مجدولة.',
+    STALE_PAGE: 'عدّل زميل الغياب بعد فتحك للصفحة. أعد فتح الحصة.',
+    STUDENT_NOT_ELIGIBLE: 'طالب غير مسجل في هذه الحصة.',
+    NOT_PENDING: 'تم البت في هذه المراجعة من قبل.',
+    NOT_FINALIZED: 'الحصة لم تنته بعد.',
     'S8-5': 'النقل داخل نفس العام ونفس الفرقة فقط.',
     'S8-6': 'الحالات: مقيد ↔ موقوف، والمنسحب يمكن إعادة قيده، والمتخرج نهائي.'
   };
@@ -159,6 +173,7 @@
   var ENRTYPE_AR = { Regular: 'أساسي (مع مجموعته)', Repeat: 'إعادة / مع مجموعة أخرى' };
   var COURSETYPE_AR = { Mandatory: 'إجباري', Elective: 'اختياري' };
   var PLANTERM_AR = { First: 'الفصل الأول', Second: 'الفصل الثاني' };
+  var REVSTATUS_AR = { Pending: 'بانتظار القرار', Approved: 'حرمان (تم الإسقاط)', Rejected: 'لا حرمان' };
 
   var S = {
     token: null, user: null, roles: [], menus: [], grantable: [],
@@ -183,7 +198,7 @@
   function rolesText(list) { return list && list.length ? list.map(roleText).join('، ') : 'لا توجد أدوار'; }
 
   function show(view) {
-    ['vSignin', 'vHome', 'vAccounts', 'vCreate', 'vAccount', 'vAcademic', 'vEntity'].forEach(function (v) { el(v).hidden = v !== view; });
+    ['vSignin', 'vHome', 'vAccounts', 'vCreate', 'vAccount', 'vAcademic', 'vEntity', 'vMark'].forEach(function (v) { el(v).hidden = v !== view; });
     window.scrollTo(0, 0);
   }
   function message(cls, html) {
@@ -208,10 +223,11 @@
 
   // ------------------------------------------------------------------ backend calls
   var pending = 0;
-  function call(op, input) {
+  function call(op, input, extra) {
     var req = { op: op, clientRequestId: rid() };
     if (S.token) req.token = S.token;
     if (input) req.input = input;
+    if (extra && extra.pageLoadedAt) req.pageLoadedAt = extra.pageLoadedAt;     // stale-page check on saves
     pending++; el('busy').style.display = 'block';
     return fetch(CFG.BACKEND_URL, { method: 'POST', body: JSON.stringify(req), redirect: 'follow' })
       .then(function (r) { return r.json(); })
@@ -307,7 +323,8 @@
     accounts: { label: 'الحسابات والأدوار', hint: 'إنشاء الحسابات ومنح الأدوار وتفعيلها', open: function () { openAccounts(); } },
     students: { label: 'الطلاب', hint: 'الطلاب ومجموعاتهم ومقرراتهم: إضافة، نقل، إعادة مقرر، إيقاف أو انسحاب', open: function () { openEntity('students'); } },
     sessions: { label: 'الجدول والحصص', hint: 'محاضرات وسكاشن كل أسبوع، والتأجيل والإلغاء والتعويض، ومن يدرّس كل حصة', open: function () { openEntity('sessions'); } },
-    myclasses: { label: 'حصصي', hint: 'محاضراتك وسكاشنك في كل أسبوع', open: function () { openEntity('myclasses'); } },
+    reviews: { label: 'مراجعات الحرمان', hint: 'طلاب تجاوزوا حد الغياب: القرار بالحرمان أو عدمه', open: function () { openEntity('reviews'); } },
+    myclasses: { label: 'حصصي', hint: 'محاضراتك وسكاشنك: بدء الحصة وتسجيل الغياب', open: function () { openEntity('myclasses'); } },
     myteaching: { label: 'تكليفاتي', hint: 'المقررات والمجموعات المكلّف بها', open: function () { openEntity('myassignments'); } }
   };
 
@@ -884,7 +901,7 @@
             .map(function (g) { return { v: g.GroupID, t: groupLabel(g) }; });
         } },
         { k: 'state', label: 'الحالة', all: 'كل الحالات', options: function () {
-          return [{ v: 'Scheduled', t: 'مجدولة' }, { v: 'Cancelled', t: 'ملغاة' }, { v: 'unstaffed', t: 'بدون عضو هيئة تدريس' }, { v: 'overdue', t: 'متأخرة لم تبدأ' }];
+          return [{ v: 'Scheduled', t: 'مجدولة' }, { v: 'Held', t: 'جارية (بدأت ولم تنته)' }, { v: 'Finalized', t: 'منتهية' }, { v: 'Cancelled', t: 'ملغاة' }, { v: 'unstaffed', t: 'بدون عضو هيئة تدريس' }, { v: 'overdue', t: 'متأخرة لم تبدأ' }];
         } }
       ],
       listInput: sessionListInput,
@@ -910,6 +927,7 @@
         }
       },
       head: sessionHead, body: sessionBody, chips: sessionChips,
+      rowButtons: attendanceButtons,
       editable: function () { return false; },
       actions: function (r) {
         var out = [], name = r.CourseCode + ' · مجموعة ' + r.GroupNumber + ' · ' + (DAY_AR[r.Day] || r.Day) + ' ' + r.SessionDate;
@@ -1047,15 +1065,47 @@
           confirm: 'حذف إجازة «' + r.NameAr + '» يوم ' + r.HolidayDate + '؟ الحصص التي أُلغيت بسببها تبقى ملغاة.' }];
       }
     },
+    reviews: {
+      title: 'مراجعات الحرمان', section: 'home', list: 'reviews.list', id: 'ReviewID', allPages: true, search: true,
+      hint: 'تُفتح مراجعة تلقائياً عندما يتجاوز غياب الطالب الحد المسموح في محاضرات أو سكاشن مقرر (الغياب في الحصص المنتهية فقط). «حرمان» يسقط تسجيل الطالب في المقرر من اليوم، و«لا حرمان» يبقيه، وتُفتح مراجعة جديدة إذا زاد غيابه بعد ذلك.',
+      filters: [
+        { k: 'status', label: 'الحالة', all: 'كل المراجعات', def: function () { return 'Pending'; }, options: function () { return opts(['Pending', 'Approved', 'Rejected'], REVSTATUS_AR); } }
+      ],
+      listInput: function () { return E.filter.status ? { status: E.filter.status } : {}; },
+      fields: [],
+      head: function (r) { return r.NameAr; },
+      body: function (r) {
+        return '<span class="muted"><span dir="ltr">' + esc(r.UniversityID) + '</span> · ' + esc(r.LevelNameAr) + ' · مجموعة ' + r.GroupNumber +
+          '<br>' + esc(r.CourseCode + ' · ' + r.CourseNameAr) + ' · ' + (TYPE_AR[r.SessionType] || r.SessionType) +
+          '<br>عدد الغياب: <b>' + r.AbsenceCount + '</b>' + (r.MaxAllowed !== undefined && r.MaxAllowed !== null ? ' (المسموح ' + r.MaxAllowed + ')' : '') +
+          ' · فُتحت <span dir="ltr">' + esc(r.TriggeredAt) + '</span>' +
+          (r.Status !== 'Pending' ? '<br>القرار: ' + esc(r.DecidedByName) + ' <span dir="ltr">' + esc(r.DecidedAt) + '</span>' + (r.DecisionNotes ? ' · ' + esc(r.DecisionNotes) : '') : '') + '</span>';
+      },
+      chips: function (r) { return [[REVSTATUS_AR[r.Status] || r.Status, r.Status === 'Pending' ? 'warn' : (r.Status === 'Approved' ? 'off' : 'on')]]; },
+      editable: function () { return false; },
+      actions: function (r) {
+        if (r.Status !== 'Pending') return [];
+        var name = r.NameAr + ' · ' + r.CourseCode + ' · ' + (ONE_TYPE_AR[r.SessionType] || '');
+        return [
+          { label: 'حرمان', danger: true, form: { title: 'حرمان: ' + name, op: 'reviews.decide', input: { reviewId: r.ReviewID, decision: 'Approved' },
+            fields: [{ k: 'notes', label: 'ملاحظة القرار', type: 'text', req: true }],
+            okText: function (res) { return 'تم الحرمان' + (res.data.dropped ? '، وأُسقط تسجيل الطالب في المقرر من اليوم.' : '.'); } } },
+          { label: 'لا حرمان', form: { title: 'لا حرمان: ' + name, op: 'reviews.decide', input: { reviewId: r.ReviewID, decision: 'Rejected' },
+            fields: [{ k: 'notes', label: 'سبب القرار', type: 'text', req: true }],
+            okText: function () { return 'تم حفظ القرار. يبقى الطالب مسجلاً في المقرر.'; } } }
+        ];
+      }
+    },
     myclasses: {
       title: 'حصصي', section: 'home', list: 'sessions.list', weeks: true, id: 'SessionID', search: true, allPages: true,
-      hint: 'محاضراتك وسكاشنك. بدء الحصة وتسجيل الغياب يأتيان في الخطوة التالية.',
+      hint: 'محاضراتك وسكاشنك. في يوم الحصة اضغط «بدء الحصة»: يظهر كل الطلاب حاضرين، فاضغط على اسم الغائب فقط ثم «حفظ الغياب». الحصة تنتهي تلقائياً آخر اليوم، أو اضغط «إنهاء الحصة».',
       filters: [
         { k: 'week', label: 'الأسبوع', options: weekOptions, def: defaultWeek },
         { k: 'day', label: 'اليوم', all: 'كل الأيام', options: function () { return WEEK_DAYS.map(function (d) { return { v: d, t: DAY_AR[d] }; }); } }
       ],
       listInput: sessionListInput,
       fields: [],
+      rowButtons: attendanceButtons,
       head: sessionHead, body: sessionBody, chips: sessionChips,
       editable: function () { return false; }
     }
@@ -1151,7 +1201,7 @@
       if (seq !== E.seq || name !== E.name) return;
       if (!res.success) { message('bad', failText(res)); return; }
       E.rows = res.data.rows; E.canEdit = res.data.canEdit === true; E.total = res.data.total;
-      el('eAdd').hidden = !E.canEdit;
+      el('eAdd').hidden = !(E.canEdit && ent.create);
       el('eAdd2').hidden = !(E.canEdit && ent.add2);
       if (ent.add2) el('eAdd2').textContent = ent.add2.label;
       renderEntity();
@@ -1173,6 +1223,16 @@
         '<div style="margin-top:6px">' + ent.body(r) + '</div>');
       if (q && card.textContent.toLowerCase().indexOf(q) < 0) return;
       shown++;
+      var rb = ent.rowButtons ? ent.rowButtons(r) : [];          // step 9: attendance buttons, for everyone allowed (not only editors)
+      if (rb.length) {
+        var bx = document.createElement('div'); bx.className = 'actions';
+        rb.forEach(function (a) {
+          var b = document.createElement('button'); b.textContent = a.label; if (a.cls) b.className = a.cls;
+          b.onclick = function () { message(); a.run(b); };
+          bx.appendChild(b);
+        });
+        card.appendChild(bx);
+      }
       if (E.canEdit) {
         var act = document.createElement('div'); act.className = 'actions';
         if (!ent.editable || ent.editable(r)) {
@@ -1314,12 +1374,138 @@
     Promise.all([loadNeeds(ENT[E.name].needs), loadEntity()]);
   }
 
+  // ------------------------------------------------------------------ taking attendance (step 9)
+  // Opening a class marks every student present; staff tap the absent ones and save. Professors and TAs
+  // never see absence counts (P4); Admins and Supervisors see each student's absences so far.
+  var M = { id: null, data: null, absent: {}, dirty: false, backTo: null };
+
+  function attendanceButtons(r) {
+    var out = [];
+    if (r.CanOpen) out.push({ label: 'بدء الحصة', run: function (b) {
+      busyButton(b, call('sessions.open', { sessionId: r.SessionID })).then(function (res) {
+        if (!res.success) { message('bad', failText(res) + fieldNote(res)); window.scrollTo(0, 0); return; }
+        var d = res.data, note = d.alreadyOpen ? 'الحصة بدأت من قبل.' : 'بدأت الحصة: ' + d.prefilled + ' طالب حاضر. اضغط على اسم كل غائب ثم «حفظ الغياب».';
+        if (d.skippedSuspended && d.skippedSuspended.length) note += ' طلاب موقوفون لم يُدرجوا: ' + d.skippedSuspended.join('، ') + '.';
+        openMark(r.SessionID, note + (warningsText(res) ? '<br>' + warningsText(res) : ''));
+      });
+    } });
+    if (r.CanMark) out.push({ label: 'تسجيل الغياب', run: function () { openMark(r.SessionID); } });
+    else if (r.CanView) out.push({ label: 'عرض الحضور', cls: 'secondary', run: function () { openMark(r.SessionID); } });
+    return out;
+  }
+  function fieldNote(res) {
+    return (res.fieldErrors || []).map(function (f) { return FIELD_AR[f.code] ? '<br>' + esc(FIELD_AR[f.code]) : ''; }).join('');
+  }
+
+  function openMark(sessionId, note) {
+    M.backTo = E.name && ENT[E.name] && ENT[E.name].rowButtons ? E.name : (M.backTo || 'myclasses');
+    return call('attendance.getSessionSheet', { sessionId: sessionId }).then(function (res) {
+      if (!res.success) { message('bad', failText(res)); window.scrollTo(0, 0); return; }
+      M.id = sessionId; M.data = res.data; M.dirty = false; M.absent = {};
+      res.data.students.forEach(function (x) { if (x.Status === 'Absent') M.absent[x.StudentID] = true; });
+      el('mSearch').value = '';
+      show('vMark');
+      message(note ? 'ok' : '', note || '');
+      renderMark();
+    });
+  }
+
+  function renderMark() {
+    var d = M.data; if (!d) return;
+    var s = d.session, q = el('mSearch').value.trim().toLowerCase();
+    var head = '<b>' + esc(s.CourseCode + ' · ' + s.CourseNameAr) + '</b> <span class="chip ' + (s.Status === 'Finalized' ? 'on' : (s.Status === 'Held' ? 'warn' : '')) + '">' + esc(SESSTATUS_AR[s.Status] || s.Status) + '</span>' +
+      '<div class="muted" style="margin-top:6px">' + esc(s.LevelNameAr) + ' · مجموعة ' + s.GroupNumber + ' · ' + esc(ONE_TYPE_AR[s.SessionType] || s.SessionType) +
+      '<br>' + esc(DAY_AR[dayOf(s.SessionDate)] || '') + ' <span dir="ltr">' + esc(s.SessionDate) + '</span> · <span dir="ltr">' + esc(s.StartTime) + '–' + esc(s.EndTime) + '</span> · الأسبوع ' + s.WeekNumber +
+      '<br>يدرّسها: ' + esc(s.Staff.join('، ') || '—') +
+      (s.Status === 'Finalized' ? '<br>انتهت ' + (s.FinalizationMethod === 'Auto' ? 'تلقائياً آخر اليوم' : 'يدوياً') + (s.FinalizedByName ? ' · ' + esc(s.FinalizedByName) : '') + ' <span dir="ltr">' + esc(s.FinalizedAt) + '</span>' : '') + '</div>';
+    el('mHead').innerHTML = dmyText(head);
+    var n = d.students.length, abs = d.students.filter(function (x) { return M.absent[x.StudentID]; }).length;
+    el('mTally').innerHTML = '<div><b>' + (n - abs) + '</b>حاضر</div><div><b style="color:#b91c1c">' + abs + '</b>غائب</div><div><b>' + n + '</b>الكل</div>';
+    var notes = [];
+    if (d.suspended && d.suspended.length) notes.push('طلاب موقوفون غير مدرجين: ' + esc(d.suspended.join('، ')) + '.');
+    if (d.students.some(function (x) { return !x.Marked; }) && d.canMark) notes.push('الطلاب بإطار متقطع أُضيفوا للمقرر بعد بدء الحصة: يُحفظون مع «حفظ الغياب».');
+    el('mNote').innerHTML = notes.join('<br>'); el('mNote').hidden = !notes.length;
+    el('mHint').textContent = d.canMark ? 'الكل حاضر في البداية. اضغط على اسم الغائب (يصبح أحمر)، واضغط مرة أخرى للتراجع. لا تنسَ «حفظ الغياب».' :
+      (d.canOwnerEdit ? 'الحصة منتهية. بصفتك مالك النظام يمكنك تغيير حالة طالب بالضغط على اسمه مع ذكر السبب.' : 'عرض فقط.');
+    el('mBar').hidden = !d.canMark;
+    el('mFinalize').hidden = !d.canFinalize;
+    var box = el('mList'); box.innerHTML = '';
+    if (!n) { box.innerHTML = '<p class="muted">لا يوجد طلاب في هذه الحصة.</p>'; return; }
+    d.students.forEach(function (x) {
+      if (q && (x.NameAr + ' ' + x.UniversityID).toLowerCase().indexOf(q) < 0) return;
+      var isAbs = !!M.absent[x.StudentID];
+      var b = document.createElement('button');
+      b.className = 'stu' + (isAbs ? ' absent' : '') + (x.Marked ? '' : ' new');
+      var extra = '';
+      if (x.Repeat) extra += '<span class="chip">إعادة' + (x.HomeGroup ? ' · مجموعته ' + esc(x.HomeGroup) : '') + '</span>';
+      if (d.showCounts && x.Absences !== undefined) {
+        var over = d.maxAllowed !== null && x.Absences >= d.maxAllowed;
+        extra += '<span class="chip ' + (over ? 'off' : (x.Absences ? 'warn' : '')) + '">غياب سابق ' + x.Absences + (d.maxAllowed !== null ? ' من ' + d.maxAllowed : '') + '</span>';
+      }
+      b.innerHTML = '<span class="nm">' + esc(x.NameAr) + '<small>' + esc(x.UniversityID) + '</small>' + extra + '</span><span class="st">' + (isAbs ? 'غائب' : 'حاضر') + '</span>';
+      if (d.canMark) {
+        b.onclick = function () { if (M.absent[x.StudentID]) delete M.absent[x.StudentID]; else M.absent[x.StudentID] = true; M.dirty = true; renderMark(); };
+      } else if (d.canOwnerEdit && x.AttendanceID) {
+        b.onclick = function () {
+          var to = x.Status === 'Absent' ? 'Present' : 'Absent';
+          confirmSheet('تغيير «' + x.NameAr + '» إلى ' + (to === 'Absent' ? 'غائب' : 'حاضر') + ' في حصة منتهية؟ يُعاد حساب غيابه. اكتب السبب:', function (why) {
+            call('attendance.ownerEdit', { attendanceId: x.AttendanceID, status: to, reason: why }).then(function (res) {
+              if (!res.success) { message('bad', failText(res)); window.scrollTo(0, 0); return; }
+              openMark(M.id, 'تم التغيير.' + (res.data.reviewsOpened ? ' فُتحت مراجعة حرمان.' : ''));
+            });
+          }, true);
+        };
+      } else b.disabled = true;
+      box.appendChild(b);
+    });
+  }
+
+  function absentIds() { return Object.keys(M.absent).filter(function (k) { return M.absent[k]; }); }
+
+  function markSave(thenFinalize) {
+    var btn = thenFinalize ? el('mFinalize') : el('mSave');
+    return busyButton(btn, call('attendance.save', { sessionId: M.id, absentStudentIds: absentIds() }, { pageLoadedAt: M.data.loadedAt })).then(function (res) {
+      if (!res.success) {
+        var stale = res.errorCode === 'CONCURRENT_MODIFICATION';
+        message('bad', failText(res) + fieldNote(res) + (stale ? '<br>أُعيد تحميل القائمة كما حفظها زميلك. راجعها وسجّل الغياب مرة أخرى.' : ''));
+        window.scrollTo(0, 0);
+        if (stale) openMark(M.id, '');
+        return false;
+      }
+      M.dirty = false;
+      if (thenFinalize) return true;
+      return openMark(M.id, 'تم حفظ الغياب: ' + res.data.absentCount + ' غائب، ' + res.data.presentCount + ' حاضر.').then(function () { return true; });
+    });
+  }
+
+  function markFinalize() {
+    var abs = absentIds().length;
+    confirmSheet('إنهاء الحصة بـ ' + abs + ' غائب؟ يُحفظ الغياب الظاهر الآن، وبعد الإنهاء لا يتغير إلا من مالك النظام.', function () {
+      markSave(true).then(function (ok) {
+        if (!ok) return;
+        busyButton(el('mFinalize'), call('sessions.finalize', { sessionId: M.id })).then(function (res) {
+          if (!res.success) { message('bad', failText(res) + fieldNote(res)); window.scrollTo(0, 0); return; }
+          var t = 'انتهت الحصة: ' + res.data.absentCount + ' غائب من ' + res.data.marks + '.';
+          if (res.data.reviewsOpened) t += ' فُتحت ' + res.data.reviewsOpened + ' مراجعة حرمان (تجاوز حد الغياب).';
+          openMark(M.id, t + (warningsText(res) ? '<br>' + warningsText(res) : ''));
+        });
+      });
+    });
+  }
+
+  function markLeave() {
+    var back = function () { M.dirty = false; message(); openEntity(M.backTo || 'myclasses'); };
+    if (M.dirty) confirmSheet('لم تحفظ الغياب الذي سجلته. الخروج بدون حفظ؟', back); else back();
+  }
+
   // ------------------------------------------------------------------ confirmation sheet
-  var confirmAction = null;
-  function confirmSheet(text, action) {
+  var confirmAction = null, confirmNeedsReason = false;
+  function confirmSheet(text, action, withReason) {
     el('confirmText').textContent = dmyText(text);
-    confirmAction = action;
+    confirmAction = action; confirmNeedsReason = !!withReason;
+    el('confirmReason').hidden = !withReason; el('confirmReason').value = '';
     el('overlay').style.display = 'flex';
+    if (withReason) el('confirmReason').focus();
   }
   function closeSheet() { el('overlay').style.display = 'none'; confirmAction = null; }
 
@@ -1398,7 +1584,15 @@
     el('eSearch').oninput = function () { renderEntity(); };
     el('eSave').onclick = saveForm;
     el('eCancel').onclick = function () { el('eForm').hidden = true; };
-    el('confirmYes').onclick = function () { var a = confirmAction; closeSheet(); if (a) a(); };
+    el('confirmYes').onclick = function () {
+      var a = confirmAction, why = el('confirmReason').value.trim();
+      if (confirmNeedsReason && !why) { el('confirmReason').focus(); return; }
+      closeSheet(); if (a) a(why);
+    };
+    el('mSave').onclick = function () { markSave(false); };
+    el('mFinalize').onclick = markFinalize;
+    el('mSearch').oninput = renderMark;
+    el('mBack').onclick = function () { markLeave(); };
     el('confirmNo').onclick = closeSheet;
   }
 
