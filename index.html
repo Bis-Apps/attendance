@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#1e3a8a">
   <title>نظام الحضور</title>
-  <!-- Attendance System pages, Phase 3 Stage D step 6, version 0.8.0 -->
+  <!-- Attendance System pages, Phase 3 Stage D step 7, version 0.9.0 -->
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; font-size: 16px; color: #0f172a; background: #f1f5f9; line-height: 1.5; }
@@ -40,6 +40,9 @@
     .chip { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e0e7ff; color: #1e3a8a; margin: 4px 0 0 4px; }
     .chip.off { background: #fee2e2; color: #991b1b; }
     .chip.on { background: #dcfce7; color: #166534; }
+    .chip.warn { background: #fef3c7; color: #92400e; }
+    .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-bottom: 8px; }
+    .filters label { margin-top: 6px; }
     table.info { width: 100%; border-collapse: collapse; }
     table.info td { padding: 6px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
     table.info td:first-child { color: #64748b; width: 38%; font-size: 14px; }
@@ -180,6 +183,7 @@
         <button id="eAdd" style="flex:0 0 auto" hidden>+ إضافة</button>
       </div>
       <button class="secondary" id="eAdd2" hidden style="width:100%;margin-bottom:6px"></button>
+      <div id="eFilters" class="filters" hidden></div>
       <div id="eFilter" hidden><input id="eSearch" type="search" placeholder="بحث في القائمة…" autocomplete="off"></div>
       <p class="muted" id="eHint"></p>
       <div class="card" id="eForm" hidden>
@@ -198,7 +202,7 @@
       <summary class="muted">تفاصيل تقنية (للدعم)</summary>
       <pre id="log"></pre>
     </details>
-    <p class="muted" dir="ltr" style="text-align:center">Attendance pages 0.8.0</p>
+    <p class="muted" dir="ltr" style="text-align:center">Attendance pages 0.9.0</p>
   </main>
 
   <!-- Confirmation sheet (no browser pop-ups) -->
